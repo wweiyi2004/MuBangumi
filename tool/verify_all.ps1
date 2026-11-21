@@ -45,10 +45,20 @@ try {
         finally { Pop-Location }
     }
     if ($Areas -contains 'flutter') {
+        # The vendored Windows plugin is a separate analysis context too.
+        Push-Location packages/webview_flutter_windows
+        try {
+            Check 'windows-webview-dependencies' { Invoke-MuFlutter -Arguments @('pub','get','--enforce-lockfile') }
+            Check 'windows-webview-analyze' { Invoke-MuDart -Arguments @('analyze') }
+        }
+        finally { Pop-Location }
         # Restore Debug/dev plugin registrants after any previous Release build.
         # --no-pub commands below otherwise reuse mode-specific generated files.
         Check 'flutter-dependencies' { Invoke-MuFlutter -Arguments @('pub','get','--enforce-lockfile') }
-        Check 'flutter-analyze' { Invoke-MuFlutter -Arguments @('analyze','--no-pub') }
+        # Analyze every application Dart source directory explicitly. Local
+        # package contexts are checked separately, avoiding recursive discovery
+        # of the same plugin through Windows' generated plugin symlink.
+        Check 'flutter-analyze' { Invoke-MuFlutter -Arguments @('analyze','--no-pub','lib','test','integration_test','tool','docs') }
         Check 'flutter-tests' { Invoke-MuFlutter -Arguments @('test','--no-pub','--concurrency','4','--reporter','expanded') }
         if ($Mode -eq 'Full') {
             if ($DeviceId) { Check 'device-smoke' { Invoke-MuFlutter -Arguments @('test','--no-pub','integration_test/platform_smoke_test.dart','-d',$DeviceId) } }

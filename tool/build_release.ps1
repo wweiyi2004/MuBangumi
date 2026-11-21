@@ -249,6 +249,15 @@ try {
         Write-Host "产物校验通过：$artifactPath"
     }
     if (-not $Shorebird) {
+        if ($Target -eq 'apk' -and -not $UniversalApk) {
+            $metadata = Get-Content -LiteralPath (Join-Path $repositoryRoot 'build/app/outputs/apk/release/output-metadata.json') -Raw | ConvertFrom-Json
+            foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
+                $outputs = @($metadata.elements | Where-Object { $_.outputFile -ceq "app-$abi-release.apk" })
+                if ($outputs.Count -ne 1 -or "$($outputs[0].versionName)+$($outputs[0].versionCode)" -cne $effectiveVersion) {
+                    throw "分架构 APK $abi 的版本与通用包构建号不一致：预期 $effectiveVersion"
+                }
+            }
+        }
         $symbols = @(Get-ChildItem -LiteralPath $symbolDirectory -File -Filter '*.symbols')
         if ($symbols.Count -eq 0) { throw "缺少独立调试符号：$symbolDirectory" }
         if (@($symbols | Where-Object { $_.Length -eq 0 }).Count -gt 0) {

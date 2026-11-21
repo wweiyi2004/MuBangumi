@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import 'package:html/parser.dart' as html_parser;
 import '../../models/bangumi_models.dart';
 import '../network/bangumi_user_agent.dart';
 import '../network/pm_html_parser.dart';
@@ -44,7 +43,11 @@ typedef WebsiteSessionFailureReporter =
     });
 
 /// Inspect a redirect without following a credential-bearing request or POST.
-bool isWebsiteLoginRedirect(int? statusCode, String? location) {
+bool isWebsiteLoginRedirect(
+  int? statusCode,
+  String? location, {
+  Uri? requestUri,
+}) {
   if (statusCode == null ||
       statusCode < 300 ||
       statusCode >= 400 ||
@@ -53,7 +56,7 @@ bool isWebsiteLoginRedirect(int? statusCode, String? location) {
   }
   final target = Uri.tryParse(location);
   if (target == null) return false;
-  final uri = Uri.parse('https://bgm.tv/').resolveUri(target);
+  final uri = (requestUri ?? Uri.parse('https://bgm.tv/')).resolveUri(target);
   return uri.scheme == 'https' &&
       uri.host == 'bgm.tv' &&
       uri.port == 443 &&
@@ -203,11 +206,14 @@ class WebsiteIdentityProbe {
     return current;
   }
 
-  static bool isChallenge(String html, {String? cfMitigated}) {
+  static bool isChallenge(String html, {String? cfMitigated}) =>
+      isChallengePage(PmHtmlPage(html), cfMitigated: cfMitigated);
+
+  static bool isChallengePage(PmHtmlPage page, {String? cfMitigated}) {
     // Cloudflare also injects challenge-platform/scripts/jsd into ordinary,
     // successful pages. A script URL alone does not revoke a website login.
     if (cfMitigated?.trim().toLowerCase() == 'challenge') return true;
-    final text = html.toLowerCase();
+    final text = page.source.toLowerCase();
     if (!text.contains('cloudflare') &&
         !text.contains('cf-chl-') &&
         !text.contains('challenge-platform') &&
@@ -215,8 +221,8 @@ class WebsiteIdentityProbe {
         !text.contains('challenge-form')) {
       return false;
     }
-    if (PmHtmlParser().parseSignedInUser(html) != null) return false;
-    final document = html_parser.parse(html);
+    if (page.signedInUser != null) return false;
+    final document = page.document;
     final title = document.querySelector('title')?.text.toLowerCase() ?? '';
     final challengeTitle =
         title.contains('just a moment') ||

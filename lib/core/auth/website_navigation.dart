@@ -3,17 +3,13 @@ bool isBangumiWebsiteNavigation(Uri uri) {
     return false;
   }
   final host = uri.host.toLowerCase();
-  return const [
-    'bgm.tv',
-    'bangumi.tv',
-    'chii.in',
-  ].any((domain) => host == domain || host.endsWith('.$domain'));
+  return const ['bgm.tv', 'bangumi.tv', 'chii.in'].contains(host);
 }
 
 bool isTurnstileNavigation(Uri uri) =>
     isBangumiWebsiteNavigation(uri) ||
     (uri.scheme == 'https' &&
-        uri.host == 'challenges.cloudflare.com' &&
+        const ['next.bgm.tv', 'challenges.cloudflare.com'].contains(uri.host) &&
         uri.port == 443 &&
         uri.userInfo.isEmpty) ||
     (uri.scheme == 'about' && const ['blank', 'srcdoc'].contains(uri.path));

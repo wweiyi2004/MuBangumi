@@ -21,7 +21,7 @@ Windows 的 `Invoke-MuNpm` 为本次调用临时生成 npm/npx 入口，保证�
 
 Windows 本地可运行 `./tool/verify_all.ps1 -Mode Full -WindowsSmoke`，追加独立入口的安全存储、SQLite 和 WebView 冒烟。未运行的移动设备/iOS 构建及人工验收仍单独列出，不因本地冒烟通过而消失。
 
-普通 Flutter 通用 APK 使用 `./tool/build_release.ps1 -Target apk -UniversalApk -VerificationReport <results.json>`。该选项保留 pubspec 的原始 versionCode，避免 ABI 分包为构建号增加偏移；不改变 Shorebird 基线。省略该选项仍保留原来的分架构构建行为。
+普通 Flutter 发布使用 `./tool/build_release.ps1 -Target apk -VerificationReport <results.json>` 生成按 CPU 架构区分的 APK。加 `-UniversalApk` 可另行生成通用包。两种包使用相同的逻辑构建号作为 Android versionCode，后续更高构建号可跨包型覆盖升级。应用内更新优先选择与设备 ABI 匹配的包，并以通用包兜底。分发时沿用 AGENTS.md 中的文件名。
 
 Windows 打包必须提供 `-Version`、`-BuildNumber` 和 `-ProvenanceManifest`，例如 `./tool/package_windows_release.ps1 -Version 2.5.0 -BuildNumber 4034 -ProvenanceManifest <Windows构建的provenance.json>`。脚本精确核对 exe 构建号，输出带 build 号的 ZIP，并把最终 ZIP 追加到来源记录；不接受脏源码或缺少完整验证的构建来源。
 

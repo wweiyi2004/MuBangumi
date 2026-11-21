@@ -63,11 +63,17 @@ function flutter {
                 }
                 break
             }
-            foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
+            $nameArg = $args | Where-Object { $_ -like '--build-name=*' }
+            $numberArg = $args | Where-Object { $_ -like '--build-number=*' }
+            $elements = foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
                 if ($abi -ne $fixture.OmitAbi) {
                     Write-FixtureFile "build\app\outputs\flutter-apk\app-$abi-release.apk"
+                    @{outputFile="app-$abi-release.apk"; versionName=$(if($nameArg){$nameArg.Split('=')[1]}else{'2.2.0'}); versionCode=$(if($fixture.OffsetCode){1024}elseif($numberArg){[int]$numberArg.Split('=')[1]}else{24})}
                 }
             }
+            $metadataPath = 'build/app/outputs/apk/release/output-metadata.json'
+            Write-FixtureFile $metadataPath
+            @{elements=@($elements)} | ConvertTo-Json | Set-Content -LiteralPath $metadataPath
         }
         'windows' {
             Write-FixtureFile 'build\windows\x64\runner\Release\mubangumi.exe'
@@ -182,6 +188,11 @@ try {
     try { Invoke-FixtureBuild -Target apk -GiteeRepository 'https://gitee.com/fixture/MuBangumi' } catch { $rejected = $true }
     Assert-True $rejected 'Mirror configuration accepted a full URL instead of owner/repository'
     $passed++
+    $fixture.OffsetCode = $true
+    $rejected = $false
+    try { Invoke-FixtureBuild -Target apk } catch { $rejected = $_.Exception.Message -like '*构建号不一致*' }
+    Assert-True $rejected 'ABI version-code offset accepted for a direct-download package'
+    $fixture.OffsetCode = $false
     Invoke-FixtureBuild -Target apk -UniversalApk -BuildNumber 4030
     Assert-True ($fixture.Calls[-1] -notcontains '--split-per-abi') 'Universal APK must retain the exact build number'
     $fixture.OmitAbi = 'universal'

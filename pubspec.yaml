@@ -46,7 +46,8 @@ dependencies:
   cached_network_image: ^3.4.1
   url_launcher: ^6.3.2
   webview_flutter: ^4.14.1
-  webview_flutter_windows: ^1.1.1
+  webview_flutter_windows:
+    path: packages/webview_flutter_windows
   html: ^0.15.6
   sqflite: ^2.4.3
   sqflite_common_ffi: ^2.4.2

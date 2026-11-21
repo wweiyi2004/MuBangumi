@@ -65,6 +65,17 @@ android {
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
+
+    // Direct-download APKs share an upgrade sequence across universal and ABI builds.
+    // Flutter assigns ABI offsets in its legacy variant callback on the pinned SDK.
+    @Suppress("DEPRECATION")
+    applicationVariants.configureEach {
+        if (buildType.name == "release") {
+            outputs.filterIsInstance<com.android.build.gradle.api.ApkVariantOutput>()
+                .filter { it.getFilter(com.android.build.VariantOutput.FilterType.ABI) != null }
+                .forEach { it.versionCodeOverride = flutter.versionCode }
+        }
+    }
 }
 
 dependencies {

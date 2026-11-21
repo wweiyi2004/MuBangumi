@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/external_link.dart';
+import 'package:mubangumi/core/auth/website_navigation.dart';
 import 'package:mubangumi/screens/community_page.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
@@ -76,20 +77,53 @@ void main() {
   });
 
   group('isBangumiCommunityHost', () {
-    test('allows Bangumi domains and their subdomains', () {
+    test('allows only exact official Bangumi website domains', () {
       expect(
         isBangumiCommunityHost(Uri.parse('https://bgm.tv/rakuen')),
         isTrue,
       );
-      expect(isBangumiCommunityHost(Uri.parse('https://ui.bgm.tv/x')), isTrue);
+      expect(isBangumiCommunityHost(Uri.parse('https://ui.bgm.tv/x')), isFalse);
       expect(isBangumiCommunityHost(Uri.parse('https://bangumi.tv/a')), isTrue);
       expect(
         isBangumiCommunityHost(Uri.parse('https://api.bangumi.tv')),
-        isTrue,
+        isFalse,
       );
       expect(
         isBangumiCommunityHost(Uri.parse('https://chii.in/group')),
         isTrue,
+      );
+    });
+
+    for (final url in [
+      'https://evil.bgm.tv',
+      'https://evil.bangumi.tv',
+      'https://evil.chii.in',
+      'https://bgm.tv:444',
+      'https://user@bgm.tv',
+      'http://bgm.tv',
+    ]) {
+      test('rejects untrusted website and challenge navigation $url', () {
+        expect(isBangumiWebsiteNavigation(Uri.parse(url)), isFalse);
+        expect(isTurnstileNavigation(Uri.parse(url)), isFalse);
+      });
+    }
+    test('challenge allows its exact service and Cloudflare hosts', () {
+      expect(
+        isTurnstileNavigation(Uri.parse('https://next.bgm.tv/p1/turnstile')),
+        isTrue,
+      );
+      expect(
+        isTurnstileNavigation(Uri.parse('https://challenges.cloudflare.com/x')),
+        isTrue,
+      );
+      expect(isTurnstileNavigation(Uri.parse('about:blank')), isTrue);
+      expect(
+        isTurnstileNavigation(Uri.parse('https://evil.next.bgm.tv')),
+        isFalse,
+      );
+      expect(
+        isBangumiWebsiteNavigation(Uri.parse('https://next.bgm.tv')),
+        isFalse,
       );
     });
 

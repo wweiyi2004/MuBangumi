@@ -342,6 +342,17 @@ class _TurnstileViewState extends State<TurnstileView> {
     try {
       await controller.initialize();
       if (!mounted) return;
+      await controller.setAllowedNavigationOrigins(const [
+        'https://bgm.tv',
+        'https://bangumi.tv',
+        'https://chii.in',
+        'https://next.bgm.tv',
+        'https://challenges.cloudflare.com',
+      ]);
+      await controller.setPopupWindowPolicy(
+        windows.WebviewPopupWindowPolicy.sameWindow,
+      );
+      if (!mounted) return;
       await controller.addScriptToExecuteOnDocumentCreated(
         '$turnstileLayoutScript\n$turnstileBridgeScript',
       );
