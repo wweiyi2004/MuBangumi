@@ -141,7 +141,7 @@
 - L26. android/key.properties.example 用绝对路径示例，与 rootProject.file() 相对解析不一致。
 - L27. .gitignore 缺 **/*.keystore（仅 *.jks），android/app/upload.keystore 有误提交风险。
 - L28. analysis_options.yaml 未启用 unawaited_futures/discarded_futures/avoid_empty_catches，异步错误吞噬无静态兜底。
-- L29. 仓库卫生：review_diff.txt（上次审查遗留 diff）与 bgm_v0.yaml（API spec）未跟踪未忽略，建议入库或加 .gitignore。
+- L29. 仓库卫生：review_diff.txt（上次审查遗留 diff）与 bgm_v0.yaml（API spec）未跟踪未忽略，建议入库或加 .gitignore。（现已归位至 [`docs/reference/bgm_v0.yaml`](../reference/bgm_v0.yaml)）
 
 ---
 

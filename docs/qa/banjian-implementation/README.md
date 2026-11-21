@@ -83,8 +83,8 @@
 - 原生界面 7 组检查通过，邀请链接包含备选地址；普通浏览器在携带 `hosts` 片段的链接上完成入场、评分和重连，15 组布局及交互检查通过。
 - 仍未进行两台真实手机扫码互访、热点切换或锁屏实测。推荐地址、自动尝试候选地址均不能绕过 Wi-Fi 客户端隔离或 Windows 防火墙。
 
-- Windows Release 和带现有签名的 Android Release 构建成功。可试用 [Android APK](../../../build/app/outputs/flutter-apk/app-release.apk)；Windows 程序位于 `build/windows/x64/runner/Release/mubangumi.exe`，需与同目录运行库一起使用。
-- [独立 Windows 服务包](../../../dist/banjian-server-windows-x64.zip)已生成；编译后的 exe 实际完成静态页面加载、活动创建、进程退出/重启后的记录恢复。见 [CLI 结果](cli-results.json)。
+- Windows Release 和带现有签名的 Android Release 构建成功。可试用本地 Android APK `build/app/outputs/flutter-apk/app-release.apk`；Windows 程序位于 `build/windows/x64/runner/Release/mubangumi.exe`，需与同目录运行库一起使用。
+- 已生成本地独立 Windows 服务包 `dist/banjian-server-windows-x64.zip`；编译后的 exe 实际完成静态页面加载、活动创建、进程退出/重启后的记录恢复。见 [CLI 结果](cli-results.json)。
 
 - 服务包 `dart analyze` 通过；后端 16 项集成测试通过，覆盖鉴权、角色数据隔离、公布开关、评论隐藏、限频、幂等、重启恢复、管理版本冲突、CSV 公式转义、真实 WebSocket 与二维码接口。
 - 原生参与控制器 7 项测试通过，覆盖持久化先于发送、存储失败不发请求、输入与确认并发、重启恢复待提交、迟到短评保留、恢复同一身份、切番期间不串投。
