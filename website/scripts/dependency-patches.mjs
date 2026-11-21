@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { picomatchAdvisory } from "./picomatch-patch.mjs";
 
 const root = new URL("../", import.meta.url);
 export const bracesPatch = JSON.parse(
@@ -27,15 +28,16 @@ export function verifyBracesPatch() {
   return true;
 }
 
-export function unmitigatedHighFindings(report, patchVerified) {
+export function unmitigatedHighFindings(report, bracesVerified, picomatchVerified = false) {
   const findings = report.vulnerabilities;
   function mitigated(name, ancestors = new Set()) {
     const finding = findings[name];
-    if (!patchVerified || !finding?.via?.length || ancestors.has(name)) return false;
+    if (!finding?.via?.length || ancestors.has(name)) return false;
     const visited = new Set([...ancestors, name]);
     return finding.via.every((cause) => typeof cause === "string"
       ? mitigated(cause, visited)
-      : cause.name === "braces" && cause.url === bracesPatch.advisory);
+      : (name === "braces" && bracesVerified && cause.name === name && cause.url === bracesPatch.advisory) ||
+        (name === "picomatch" && picomatchVerified && cause.name === name && cause.url === picomatchAdvisory));
   }
   return Object.entries(findings)
     .filter(([name, finding]) =>

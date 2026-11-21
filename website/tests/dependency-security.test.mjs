@@ -3,10 +3,36 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { bracesPatch, unmitigatedHighFindings, verifyBracesPatch } from "../scripts/dependency-patches.mjs";
+import { checkPicomatch, picomatchAdvisory } from "../scripts/picomatch-patch.mjs";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const braces = require("braces");
 const depthError = (error) => error instanceof SyntaxError && /nesting depth exceeds/.test(error.message);
+
+test("each patched picomatch keeps ordinary path matching and collapses a repeated wildcard segment", () => {
+  for (const path of checkPicomatch()) {
+    const match = require(fileURLToPath(new URL(`../${path}/`, import.meta.url)));
+    assert.ok(match("src/**/*.{js,ts}")("src/nested/index.ts"));
+    const repeated = match("src/+(file*.js)");
+    assert.ok(repeated("src/file1.jsfile2.js"));
+    assert.ok(!repeated("src/file1.ts"));
+    assert.ok(!repeated("src/file1.js/file2.js"));
+    const compiled = match.makeRe("src/+(file*.js)").source;
+    assert.ok(!compiled.includes(")+"), `${path}: redundant outer repetition`);
+  }
+});
+
+test("picomatch mitigation requires the reviewed parser for every installation", () => {
+  const report = { vulnerabilities: {
+    picomatch: { severity: "high", via: [{ name: "picomatch", url: picomatchAdvisory }] },
+    parent: { severity: "high", via: ["picomatch"] },
+  } };
+  assert.deepEqual(unmitigatedHighFindings(report, true, false), ["picomatch", "parent"]);
+  assert.deepEqual(unmitigatedHighFindings(report, true, true), []);
+  report.vulnerabilities.parent.via.push("unrecognized");
+  assert.deepEqual(unmitigatedHighFindings(report, true, true), ["parent"]);
+});
 
 test("every installed braces copy matches the reviewed immutable patch", () => {
   assert.equal(verifyBracesPatch(), true);

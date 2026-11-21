@@ -35,7 +35,11 @@ npm run test:browser
 
 `braces` 的[递归栈溢出漏洞](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)尚无正式修复版。当前临时采用上游待合并的 [PR #78](https://github.com/micromatch/braces/pull/78)，固定提交 `97308a01d091b211cf015314a2d0696da28a5392` 的 HTTPS 源码包与完整性校验值；它限制字符串解析及调用方提供 AST 的递归深度。此补丁保留原来的 `3.0.3` 版本号，原始 npm 审计仍会列出该告警及其依赖链。
 
-`audit:security` 先验证安装代码的 SHA-256、锁文件来源和完整性，再运行深层嵌套字符串/AST、普通 glob、source map 与 SVG 转换回归。审计日志保留完整的原始 npm 报告；仅该漏洞及完全由它导致的告警可标记为已缓解。补丁不匹配、同一依赖的新漏洞及其他 high/critical 告警都会失败。`security/braces-patch.json` 记录了补丁来源与校验值。
+React、React DOM 和 RSC 同步使用 19.2.9，覆盖 [RSC 安全公告](https://github.com/advisories/GHSA-xqc2-xf4c-x3h3)。`npm ci` 的 postinstall 会为锁文件中的每一份 picomatch 安装 [重复 extglob 安全公告](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) 对应的本地补丁。安装脚本先检查原始解析器的 SHA-256，再调整产生重复正则量词的分支。
+
+字体渲染依赖使用 `fflate` 0.7.5，覆盖 [ZIP64 解析安全公告](https://github.com/advisories/GHSA-px8p-9vwx-vf98)。
+
+`audit:security` 验证实际安装的解析器与固定源码加补丁后的字节一致，并保留完整的原始 npm 报告。只有与已验证补丁匹配的公告及完全由它们导致的告警可以标记为已缓解。缺失补丁、新的 high/critical 公告以及不明依赖链都会使检查失败。
 
 上游发布正式修复版后，应改用正式 npm 包，并一并移除这个临时补丁清单和专用审计判断，保留攻击回归。补丁没有覆盖库的所有资源耗尽风险，不能据此认定任意 glob 或 AST 输入均安全。
 
