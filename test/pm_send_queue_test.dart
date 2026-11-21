@@ -60,6 +60,39 @@ Future<void> until(bool Function() condition) async {
 
 void main() {
   test(
+    'an encoded apostrophe confirms a reply and releases the next task',
+    () async {
+      final repo = MemoryPmOutboxRepository();
+      final service = _Service()..uncertain = true;
+      final queue = PmSendQueueController(
+        repository: repo,
+        service: service,
+        currentUser: () => alice,
+      );
+      final first = await draft(repo, "a'b", id: 'quoted');
+      final second = await draft(repo, '下一条', id: 'next');
+      addTearDown(queue.dispose);
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      final command = (await queue.enqueue(
+        first,
+        receiver: '42',
+        related: 'topic',
+      ))!;
+      await queue.enqueue(second, receiver: '42', related: 'topic');
+      await until(
+        () => repo.commands[command.id]!.status == PmSendStatus.uncertain,
+      );
+      expect(service.calls, ["a'b"]);
+      service.delivered.add('a&#39;b');
+      service.uncertain = false;
+      expect(await queue.check(repo.commands[command.id]!), isTrue);
+      await until(() => service.calls.length == 2);
+      expect(service.calls, ["a'b", '下一条']);
+      expect(repo.commands[command.id]!.status, PmSendStatus.sent);
+    },
+  );
+  test(
     'authentication blocked before POST waits and resumes without an uncertain result',
     () async {
       final repo = MemoryPmOutboxRepository();

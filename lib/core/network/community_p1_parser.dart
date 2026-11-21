@@ -224,6 +224,9 @@ class CommunityP1Parser {
             floor: floor + 1,
             nestedFloor: index + 1,
             isNested: true,
+            // P1 groups discussion children by the stored related/replyTo ID.
+            // https://github.com/bangumi/server-private/blob/master/lib/topic/post.ts
+            parentReplyId: _integer(reply['id']),
           ),
         );
       }
@@ -313,6 +316,7 @@ class CommunityP1Parser {
     int? nestedFloor,
     bool isOriginal = false,
     bool isNested = false,
+    int? parentReplyId,
   }) {
     final creator = _map(json['creator']);
     final avatar = _map(creator?['avatar']);
@@ -341,6 +345,17 @@ class CommunityP1Parser {
       body = '（该回复已被删除或不可见）';
     }
     final username = _string(creator?['username']);
+    final target = json['replyTo'];
+    final int? replyTo;
+    if (json.containsKey('replyTo')) {
+      replyTo = target is int && target >= 0 ? target : null;
+    } else if (!isNested) {
+      replyTo = 0;
+    } else {
+      replyTo = parentReplyId != null && parentReplyId > 0
+          ? parentReplyId
+          : null;
+    }
     return CommunityPost(
       id: _string(json['id']),
       author: _userName(creator),
@@ -357,6 +372,7 @@ class CommunityP1Parser {
       images: images,
       isOriginal: isOriginal,
       isNested: isNested,
+      replyTo: replyTo,
       reactions: _parseReactions(json['reactions']),
       canEdit: _integer(json['state']) == 0 && json['content'] is String,
     );

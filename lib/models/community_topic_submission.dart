@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'community_models.dart';
 
 /// The request may have committed. Only read-back or an explicit user decision
 /// can unlock another submission; this is not a normal retryable failure.
@@ -21,6 +22,35 @@ class CommunityTopicDraft {
   DateTime? attemptedAt;
   int? confirmedId;
   bool get pending => attemptedAt != null;
+
+  /// Unknown targets and ambiguous read-backs leave the durable draft pending.
+  CommunityPost? confirmedReply({
+    required Iterable<CommunityPost> posts,
+    required String username,
+    required String content,
+    required int replyTo,
+  }) {
+    final attempted = attemptedAt;
+    if (attempted == null || username.isEmpty) return null;
+    final baseline = baselineIds.map(CommunityPost.canonicalPostId).toSet();
+    String normalize(String text) => text.replaceAll('\r\n', '\n').trim();
+    final matches = posts.where((row) {
+      final user = Uri.tryParse(row.userUrl)?.pathSegments;
+      return !row.isOriginal &&
+          row.replyTo == replyTo &&
+          !baseline.contains(row.canonicalId) &&
+          user != null &&
+          user.length == 2 &&
+          user.first == 'user' &&
+          user.last.toLowerCase() == username.toLowerCase() &&
+          normalize(row.rawBody.isEmpty ? row.body : row.rawBody) ==
+              normalize(content) &&
+          row.mayHaveBeenCreatedSince(
+            attempted.subtract(const Duration(seconds: 5)),
+          );
+    }).toList();
+    return matches.length == 1 ? matches.single : null;
+  }
 
   void clearAttempt() {
     attemptedAt = null;

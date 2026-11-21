@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
@@ -126,16 +127,20 @@ class SqliteBackupRepository implements BackupRepository {
   Future<BackupArchive> export(
     BackupOwner owner,
     Set<BackupCategory> categories,
-  ) => _withDatabase(
-    owner,
-    categories,
-    (db) => db.transaction(
-      (txn) async => BackupArchive.create(
-        owner: owner,
-        data: await _read(txn, owner, categories),
-      ),
+  ) => _withDatabase(owner, categories, (db) async {
+    final rows = await db.transaction(
+      (txn) => _readRows(txn, owner, categories),
       exclusive: false,
-    ),
+    );
+    return _buildExport(owner, rows);
+  });
+
+  static Future<BackupArchive> _buildExport(
+    BackupOwner owner,
+    BackupRows rows,
+  ) => Isolate.run(
+    () => BackupArchive.create(owner: owner, data: rows),
+    debugName: 'backup.export',
   );
 
   @override
@@ -152,7 +157,7 @@ class SqliteBackupRepository implements BackupRepository {
       (db) => db.transaction(
         (txn) async => BackupPreview.create(
           archive,
-          await _read(txn, owner, categories),
+          await _readValidatedRows(txn, owner, categories),
           categories,
           mode,
         ),
@@ -178,7 +183,11 @@ class SqliteBackupRepository implements BackupRepository {
       preview.categories,
       (db) => db.transaction((txn) async {
         guard();
-        final current = await _read(txn, owner, preview.categories);
+        final current = await _readValidatedRows(
+          txn,
+          owner,
+          preview.categories,
+        );
         if (backupRowsDigest(current, preview.categories) !=
             preview.beforeDigest) {
           throw const BackupException('本地数据在预览后发生了变化，请重新预览');
@@ -222,7 +231,11 @@ class SqliteBackupRepository implements BackupRepository {
           );
           await afterCategoryWritten?.call(category);
         }
-        final applied = await _read(txn, owner, preview.categories);
+        final applied = await _readValidatedRows(
+          txn,
+          owner,
+          preview.categories,
+        );
         if (backupRowsDigest(applied, preview.categories) !=
             preview.resultDigest) {
           throw const BackupException('导入核对失败，已回滚本次修改');
@@ -233,7 +246,16 @@ class SqliteBackupRepository implements BackupRepository {
     );
   }
 
-  Future<BackupRows> _read(
+  Future<BackupRows> _readValidatedRows(
+    DatabaseExecutor db,
+    BackupOwner owner,
+    Set<BackupCategory> categories,
+  ) async {
+    final rows = await _readRows(db, owner, categories);
+    return BackupArchive.create(owner: owner, data: rows).data;
+  }
+
+  Future<BackupRows> _readRows(
     DatabaseExecutor db,
     BackupOwner owner,
     Set<BackupCategory> categories,
@@ -371,8 +393,7 @@ class SqliteBackupRepository implements BackupRepository {
       }
       data[category] = rows;
     }
-    // Never silently discard corrupt personal data during an export or preview.
-    return BackupArchive.create(owner: owner, data: data).data;
+    return data;
   }
 
   static const _bindingFields = [

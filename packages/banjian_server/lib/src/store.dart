@@ -21,16 +21,23 @@ class RoomStore {
       'CREATE TABLE IF NOT EXISTS covers (id TEXT PRIMARY KEY, mime TEXT, bytes BLOB)',
     );
     _migrate(path);
-    // Additive columns need no version bump: older rows simply have no avatar.
-    if (!db
-        .select('PRAGMA table_info(room_members)')
-        .any((r) => r['name'] == 'avatar')) {
-      db.execute(
-        "ALTER TABLE room_members ADD COLUMN avatar_source TEXT NOT NULL DEFAULT ''",
-      );
-      db.execute(
-        "ALTER TABLE room_members ADD COLUMN avatar TEXT NOT NULL DEFAULT ''",
-      );
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      final columns = db
+          .select('PRAGMA table_info(room_members)')
+          .map((r) => r['name'])
+          .toSet();
+      for (final column in ['avatar_source', 'avatar']) {
+        if (!columns.contains(column)) {
+          db.execute(
+            "ALTER TABLE room_members ADD COLUMN $column TEXT NOT NULL DEFAULT ''",
+          );
+        }
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
     }
   }
   final Database db;

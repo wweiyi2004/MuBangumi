@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+import '../core/diagnostics/background_diagnostics.dart';
 import '../core/storage/pm_draft_store.dart';
 import '../core/storage/pm_outbox_repository.dart';
 import '../models/pm_send_command.dart';
@@ -198,6 +200,13 @@ class PmDraftController extends ChangeNotifier {
         error = null;
         return result.command;
       } catch (failure) {
+        BackgroundDiagnostics.record('pm_outbox_enqueue_failure', {
+          'type': failure.runtimeType.toString(),
+          if (failure is DatabaseException)
+            'sqliteCode': failure.getResultCode(),
+          if (failure is DatabaseException)
+            'readOnly': failure.isReadOnlyError(),
+        });
         error = failure is PmDraftConflict
             ? failure.toString()
             : '消息未能保存到发送队列，请重试；输入已保留';

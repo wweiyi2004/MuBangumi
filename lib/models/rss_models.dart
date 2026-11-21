@@ -96,7 +96,8 @@ class RssBinding {
   /// Empty → fall back to [subjectName] tokens.
   final String matchKeywords;
 
-  /// Comma/space separated; if any token hits, item is rejected.
+  /// Comma/space separated; any match rejects the item. Latin words must not
+  /// occur inside another word (SP also matches numbered labels like SP01).
   final String excludeKeywords;
   final bool enabled;
   final DateTime? createdAt;
@@ -110,7 +111,13 @@ class RssBinding {
     final lower = title.toLowerCase();
     final excludes = excludeTokens;
     for (final token in excludes) {
-      if (lower.contains(token.toLowerCase())) return false;
+      final word = token.toLowerCase();
+      final matches = RegExp(r'^[a-z-]+$').hasMatch(word)
+          ? RegExp(
+              '(^|[^a-z])${RegExp.escape(word)}(?=\$|[^a-z])',
+            ).hasMatch(lower)
+          : lower.contains(word);
+      if (matches) return false;
     }
     final includes = matchTokens;
     if (includes.isEmpty) return false;

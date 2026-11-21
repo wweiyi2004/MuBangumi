@@ -48,13 +48,19 @@ class RssStore {
 
   Future<void> deleteSource(int sourceId) => _write(() async {
     final db = await _open();
-    await db.delete('rss_items', where: 'source_id = ?', whereArgs: [sourceId]);
-    await db.delete(
-      'rss_bindings',
-      where: 'source_id = ?',
-      whereArgs: [sourceId],
-    );
-    await db.delete('rss_sources', where: 'id = ?', whereArgs: [sourceId]);
+    await db.transaction((txn) async {
+      await txn.delete(
+        'rss_items',
+        where: 'source_id = ?',
+        whereArgs: [sourceId],
+      );
+      await txn.delete(
+        'rss_bindings',
+        where: 'source_id = ?',
+        whereArgs: [sourceId],
+      );
+      await txn.delete('rss_sources', where: 'id = ?', whereArgs: [sourceId]);
+    });
   });
 
   Future<List<RssBinding>> listBindings({int? subjectId, int? sourceId}) async {

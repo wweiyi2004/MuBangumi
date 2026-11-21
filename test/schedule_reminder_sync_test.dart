@@ -27,6 +27,7 @@ void main() {
       : 1;
   var failInitialize = false;
   final scheduledDates = <DateTime>[];
+  final cancelledIds = <int>[];
   var failSchedule = false;
   var failCancel = false;
   var deviceZone = 'Asia/Shanghai';
@@ -56,6 +57,7 @@ void main() {
     pendingEntered = null;
     failInitialize = false;
     scheduledDates.clear();
+    cancelledIds.clear();
     failSchedule = false;
     failCancel = false;
     deviceZone = 'Asia/Shanghai';
@@ -79,6 +81,7 @@ void main() {
           }
           return pending.values.toList();
         case 'cancel':
+          cancelledIds.add((call.arguments as Map)['id'] as int);
           if (failCancel) throw PlatformException(code: 'cancel_failed');
           pending.remove((call.arguments as Map)['id']);
           return null;
@@ -116,6 +119,38 @@ void main() {
     await service.syncSchedules([enabled]);
     expect(pending, hasLength(horizon));
   });
+
+  test(
+    'unchanged registrations survive restart and the next week rolls one slot',
+    () async {
+      var now = DateTime.now().toUtc().add(const Duration(days: 14));
+      final batch = enabled.copyWith(
+        items: [
+          for (var i = 0; i < 10; i++)
+            enabled.items.single.copyWith(subjectId: i + 1),
+        ],
+      );
+      service = ScheduleReminderService.test(store, now: () => now);
+      await service.syncSchedules([batch]);
+      expect(pending, hasLength(80));
+      scheduledDates.clear();
+      service = ScheduleReminderService.test(store, now: () => now);
+      await service.syncSchedules([batch]);
+      expect(scheduledDates, isEmpty);
+      expect(cancelledIds, isEmpty);
+
+      pending.remove(pending.keys.first);
+      await service.syncSchedules([batch]);
+      expect(scheduledDates, hasLength(1));
+      scheduledDates.clear();
+      now = now.add(const Duration(days: 7));
+      await service.syncSchedules([batch]);
+      expect(scheduledDates, hasLength(10));
+      expect(cancelledIds, hasLength(10));
+      expect(pending, hasLength(80));
+    },
+    skip: !Platform.isWindows,
+  );
 
   test(
     'Windows pre-registers eight distinct weekly occurrences',
@@ -271,14 +306,20 @@ class _MemoryReminderStore extends ScheduleStore {
   _MemoryReminderStore() : super.test();
 
   Set<int>? ids = {};
+  Map<int, String> plans = {};
   bool failWrites = false;
 
   @override
-  Future<Set<int>?> readReminderIds() async => ids?.toSet();
+  Future<({Set<int> ids, Map<int, String> plans})?> readReminderState() async =>
+      ids == null ? null : (ids: ids!.toSet(), plans: Map.of(plans));
 
   @override
-  Future<void> writeReminderIds(Set<int> value) async {
+  Future<void> writeReminderState(
+    Set<int> value,
+    Map<int, String> confirmed,
+  ) async {
     if (failWrites) throw StateError('database unavailable');
     ids = value.toSet();
+    plans = Map.of(confirmed);
   }
 }

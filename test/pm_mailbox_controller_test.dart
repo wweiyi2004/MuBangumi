@@ -6,6 +6,21 @@ import 'package:mubangumi/state/pm_mailbox_controller.dart';
 
 void main() {
   test(
+    'a failed refresh leaves the existing page available for append',
+    () async {
+      var calls = 0;
+      final box = PmMailboxController(({page = 1}) async {
+        if (++calls == 2) throw const PmException('offline');
+        return [_item('$page')];
+      });
+      addTearDown(box.dispose);
+      await box.refresh();
+      await box.refresh();
+      await box.loadMore();
+      expect(box.items.map((row) => row.id), ['1', '2']);
+    },
+  );
+  test(
     'refreshing an auth failure stays blocked until a successful response',
     () async {
       final pending = Completer<List<PmConversation>>();

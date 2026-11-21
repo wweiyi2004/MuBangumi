@@ -4,9 +4,34 @@ import 'package:html/parser.dart' as html_parser;
 import '../../models/pm_models.dart';
 
 class PmHtmlParser {
+  PmHtmlPage parsePage(String source) => PmHtmlPage(source);
+  String? parseSignedInUser(String source) => parsePage(source).signedInUser;
+  bool looksLikeLoginPage(String source) =>
+      parsePage(source).looksLikeLoginPage;
+  String? parseSubmissionError(String source) =>
+      parsePage(source).submissionError;
+  bool hasSubmissionSuccess(String source) =>
+      parsePage(source).hasSubmissionSuccess;
+  bool hasSubmissionForm(String source) => parsePage(source).hasSubmissionForm;
+  bool hasMailboxLayout(String source) => parsePage(source).hasMailboxLayout;
+  Map<String, Object> mailboxDiagnostic(String source) =>
+      parsePage(source).mailboxDiagnostic;
+  List<PmConversation> parseConversationList(String source) =>
+      parsePage(source).conversationList;
+  PmConversationDetail parseConversationDetail(String source) =>
+      parsePage(source).conversationDetail;
+  PmComposeParams parseComposeParams(String source) =>
+      parsePage(source).composeParams;
+}
+
+class PmHtmlPage {
+  PmHtmlPage(this.source);
+
+  final String source;
+  late final Document document = html_parser.parse(source);
+
   /// Only inspect the site's own account navigation, never a message author.
-  String? parseSignedInUser(String source) =>
-      _signedInUser(html_parser.parse(source));
+  late final String? signedInUser = _signedInUser(document);
 
   String? _signedInUser(Document document) {
     final links = document.querySelectorAll(
@@ -50,9 +75,8 @@ class PmHtmlParser {
     caseSensitive: false,
   );
 
-  bool looksLikeLoginPage(String source) {
-    final document = html_parser.parse(source);
-    if (_signedInUser(document) != null) return false;
+  bool get looksLikeLoginPage {
+    if (signedInUser != null) return false;
     // A message may discuss login or quote HTML. Only actual site forms and
     // account notices establish a lost session, never arbitrary body text.
     for (final form in document.querySelectorAll('form')) {
@@ -83,8 +107,8 @@ class PmHtmlParser {
   }
 
   /// Returns a user-facing website error from a PM form response, if present.
-  String? parseSubmissionError(String source) {
-    for (final text in _submissionNotices(source)) {
+  String? get submissionError {
+    for (final text in _submissionNotices) {
       // Failure markers take priority: texts like "发送未成功，请稍后重试"
       // contain "成功" but must still be reported as errors.
       if (_failureNotice.hasMatch(text)) return text;
@@ -92,16 +116,16 @@ class PmHtmlParser {
     return null;
   }
 
-  Iterable<String> _submissionNotices(String source) => html_parser
-      .parse(source)
+  late final List<String> _submissionNotices = document
       .querySelectorAll(
         '#colunmNotice .text, #columnNotice .text, .errorMessage, .alert-error, .alert-danger, .message.error',
       )
       .map((notice) => notice.text.replaceAll(RegExp(r'\s+'), ' ').trim())
-      .where((text) => text.isNotEmpty);
+      .where((text) => text.isNotEmpty)
+      .toList();
 
-  bool hasSubmissionSuccess(String source) {
-    final notices = _submissionNotices(source).toList();
+  bool get hasSubmissionSuccess {
+    final notices = _submissionNotices;
     if (notices.any(_failureNotice.hasMatch)) return false;
     final receipt = RegExp(
       r'(?:短信|私信|消息).{0,12}已(?:成功)?(?:发送|發送)|(?:发送|發送)成功|\bmessage (?:was |has been )?sent\b',
@@ -110,27 +134,48 @@ class PmHtmlParser {
     return notices.any(receipt.hasMatch);
   }
 
-  bool hasSubmissionForm(String source) {
-    final document = html_parser.parse(source);
+  bool get hasSubmissionForm {
     return document.querySelector('input[name="formhash"]') != null &&
         document.querySelector('textarea[name="msg_body"]') != null;
   }
 
   /// An empty result needs mailbox chrome; a gateway/error document is not
   /// evidence that the user's conversations have disappeared.
-  bool hasMailboxLayout(String source) {
-    final document = html_parser.parse(source);
+  bool get hasMailboxLayout {
     return document.querySelector('.pm-conversation-list') != null ||
         document.querySelector('table.topic_list') != null ||
-        (_signedInUser(document) != null &&
+        (signedInUser != null &&
             (document.querySelector('#pm_main') != null ||
                 (document.querySelector('a[href="/pm/inbox.chii"]') != null &&
                     document.querySelector('a[href="/pm/outbox.chii"]') !=
                         null)));
   }
 
-  List<PmConversation> parseConversationList(String source) {
-    final document = html_parser.parse(source);
+  Map<String, Object> get mailboxDiagnostic {
+    final main = document.querySelector('#main');
+    return {
+      'length': source.length,
+      'signedIn': signedInUser != null,
+      'loginPage': looksLikeLoginPage,
+      'ids': [
+        for (final element in document.querySelectorAll('[id]')) element.id,
+      ],
+      'mainChildren': [
+        for (final element in main?.children ?? const <Element>[])
+          '${element.localName}#${element.id}.${element.classes.join('.')}',
+      ],
+      'tables': [
+        for (final table in document.querySelectorAll('table'))
+          table.classes.join(' '),
+      ],
+      'pmLinks': [
+        for (final link in document.querySelectorAll('a[href*="/pm/"]'))
+          Uri.tryParse(link.attributes['href'] ?? '')?.path ?? '',
+      ],
+    };
+  }
+
+  List<PmConversation> get conversationList {
     final items = <PmConversation>[];
     for (final row in document.querySelectorAll('a.pm-conversation-item')) {
       final href = row.attributes['href'] ?? '';
@@ -212,8 +257,7 @@ class PmHtmlParser {
     return items;
   }
 
-  PmConversationDetail parseConversationDetail(String source) {
-    final document = html_parser.parse(source);
+  PmConversationDetail get conversationDetail {
     final titleStrong = document.querySelector('.pm-chat-title strong a.l');
     final peerName = titleStrong?.text.trim() ?? '';
     final peerUserId = (titleStrong?.attributes['href'] ?? '').replaceAll(
@@ -330,8 +374,7 @@ class PmHtmlParser {
     );
   }
 
-  PmComposeParams parseComposeParams(String source) {
-    final document = html_parser.parse(source);
+  PmComposeParams get composeParams {
     String input(String name) =>
         document.querySelector('input[name=$name]')?.attributes['value'] ?? '';
     return PmComposeParams(

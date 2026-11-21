@@ -89,8 +89,11 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
             .setUnreadCount(page.total > 0 ? page.total : page.data.length);
       } else {
         final unread = page.data.where((n) => n.unread).length;
-        // Prefer total when listing all is truncated; refresh badge separately.
-        if (unread > 0 || page.data.isEmpty) {
+        // A full page can hide older unread notices when total is unavailable.
+        final complete = page.total > 0
+            ? page.total == page.data.length
+            : page.data.length < 40;
+        if (complete) {
           ref.read(notifyBadgeProvider.notifier).setUnreadCount(unread);
         } else {
           unawaited(ref.read(notifyBadgeProvider.notifier).refresh());

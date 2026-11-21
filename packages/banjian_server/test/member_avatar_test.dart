@@ -111,31 +111,55 @@ void main() {
     expect(members().single['avatar'], digest(avatar));
   });
 
-  test('an existing v4 database gains the avatar columns', () async {
-    final temp = await Directory.systemTemp.createTemp('banjian-avatar-');
-    addTearDown(() => temp.delete(recursive: true));
-    final path = '${temp.path}/room.sqlite';
-    final old = RoomStore(path);
-    final event = old.admin({
-      'op': newSecret(),
-      'action': 'create',
-      'title': '旧活动',
-    })['id'];
-    old.close();
-    // Recreate the member table exactly as v4 shipped it.
-    final raw = sqlite3.open(path);
-    raw.execute('DROP TABLE room_members');
-    raw.execute(
-      'CREATE TABLE room_members (event TEXT NOT NULL, actor TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(event,actor))',
-    );
-    raw.execute("INSERT INTO room_members VALUES(?, 'actor', '老成员')", [event]);
-    raw.close();
+  for (final existing in [null, 'avatar_source', 'avatar']) {
+    test('v4 migration resumes with existing avatar column $existing', () async {
+      final temp = await Directory.systemTemp.createTemp('banjian-avatar-');
+      addTearDown(() => temp.delete(recursive: true));
+      final path = '${temp.path}/room.sqlite';
+      final old = RoomStore(path);
+      final event = old.admin({
+        'op': newSecret(),
+        'action': 'create',
+        'title': '旧活动',
+      })['id'];
+      old.close();
+      // Recreate the member table exactly as v4 shipped it.
+      final raw = sqlite3.open(path);
+      raw.execute('DROP TABLE room_members');
+      raw.execute(
+        'CREATE TABLE room_members (event TEXT NOT NULL, actor TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(event,actor))',
+      );
+      raw.execute("INSERT INTO room_members VALUES(?, 'actor', '老成员')", [
+        event,
+      ]);
+      if (existing != null) {
+        raw.execute(
+          "ALTER TABLE room_members ADD COLUMN $existing TEXT NOT NULL DEFAULT ''",
+        );
+        raw.execute("UPDATE room_members SET $existing = 'fixture'");
+      }
+      raw.close();
 
-    final upgraded = RoomStore(path);
-    addTearDown(upgraded.close);
-    expect(upgraded.view(event, admin: true)['members'], [
-      {'name': '老成员', 'submitted': false},
-    ]);
-    expect(upgraded.pendingAvatars(event), isEmpty);
-  });
+      final upgraded = RoomStore(path);
+      addTearDown(upgraded.close);
+      final member = upgraded.db.select('SELECT * FROM room_members').single;
+      expect(member['name'], '老成员');
+      expect(
+        member['avatar_source'],
+        existing == 'avatar_source' ? 'fixture' : '',
+      );
+      expect(member['avatar'], existing == 'avatar' ? 'fixture' : '');
+      expect(upgraded.view(event, admin: true)['members'], [
+        {
+          'name': '老成员',
+          'submitted': false,
+          if (existing == 'avatar') 'avatar': 'fixture',
+        },
+      ]);
+      expect(
+        upgraded.pendingAvatars(event).length,
+        existing == 'avatar_source' ? 1 : 0,
+      );
+    });
+  }
 }

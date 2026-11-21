@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'sqlite_support.dart';
 import 'serial_task_queue.dart';
+import 'collection_cache_parts.dart';
 
 Map<String, dynamic>? _decodeCacheMap(String source) {
   final value = jsonDecode(source);
@@ -36,6 +37,7 @@ class CommunityCache {
   final _writes = SerialTaskQueue();
   DateTime Function() _now = DateTime.now;
   DateTime? _lastPruned;
+  bool _collectionPartsReady = false;
   int _writesSincePrune = 0;
   Future<void>? _pruning;
   static const maxAge = Duration(days: 30);
@@ -61,6 +63,18 @@ class CommunityCache {
   }
 
   Future<String?> _readPayload(Database database, String key) async {
+    if (!key.startsWith('collections_snapshot:')) {
+      return _readStored(database, key);
+    }
+    return database.transaction((txn) async {
+      final stored = await _readStored(txn, key);
+      return stored != null && stored.startsWith(CollectionCacheParts.prefix)
+          ? CollectionCacheParts.read(txn, key, stored)
+          : stored;
+    }, exclusive: false);
+  }
+
+  Future<String?> _readStored(DatabaseExecutor database, String key) async {
     final rows = await database.query(
       'community_cache',
       columns: const ['payload'],
@@ -70,6 +84,43 @@ class CommunityCache {
     );
     return rows.isEmpty ? null : rows.first['payload'] as String;
   }
+
+  Future<void> writeCollectionParts(
+    String key,
+    Future<CollectionCacheParts> Function(String?) encode, {
+    required bool readExisting,
+  }) => _writes.run(() async {
+    try {
+      final database = await _open();
+      final stored = readExisting ? await _readStored(database, key) : null;
+      final parts = await encode(
+        stored == null ? null : CollectionCacheParts.headerOf(stored),
+      );
+      await database.transaction((txn) async {
+        if (!_collectionPartsReady) await CollectionCacheParts.ensureTable(txn);
+        final row = {
+          'payload': parts.marker,
+          'updated_at': _now().millisecondsSinceEpoch,
+          'account_scoped': 1,
+        };
+        if (await txn.update(
+              'community_cache',
+              row,
+              where: 'cache_key = ?',
+              whereArgs: [key],
+            ) ==
+            0) {
+          await txn.insert('community_cache', {'cache_key': key, ...row});
+        }
+        await parts.writeChanged(txn, key);
+      });
+      _collectionPartsReady = true;
+      _writesSincePrune++;
+      unawaited(_pruneIfNeeded(database));
+    } catch (_) {
+      // A failed cache transaction leaves the previous complete snapshot available.
+    }
+  });
 
   Future<void> writeJson(
     String key,
@@ -187,7 +238,9 @@ class CommunityCache {
           );
           final rows = await txn.rawQuery(
             '''
-        SELECT cache_key, length(CAST(payload AS BLOB)) AS bytes
+        SELECT cache_key, CASE WHEN payload GLOB '${CollectionCacheParts.prefix}*'
+          THEN CAST(substr(payload, ${CollectionCacheParts.prefix.length + 1}) AS INTEGER)
+          ELSE length(CAST(payload AS BLOB)) END AS bytes
         FROM community_cache WHERE cache_key != ?
         ORDER BY CASE WHEN cache_key GLOB 'collections_snapshot:*'
           OR cache_key GLOB 'episode_collections_snapshot:*' THEN 0 ELSE 1 END,

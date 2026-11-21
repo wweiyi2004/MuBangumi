@@ -3,6 +3,7 @@ import '../../models/collection_coverage.dart';
 import '../../models/snapshot_items.dart';
 export '../../models/snapshot_items.dart';
 import 'community_cache.dart';
+import 'collection_cache_parts.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
@@ -33,28 +34,49 @@ typedef _CollectionWrite = ({
   DateTime at,
 });
 
-String _encodeCollections(_CollectionWrite request) {
+Map<String, dynamic> _collectionHeader(_CollectionWrite request) {
   CollectionCoverage? coverage = request.coverage;
   if (coverage == null && request.previous != null) {
     try {
       final old = jsonDecode(request.previous!) as Map;
       coverage = CollectionCoverage.fromJson(
         old['coverage'],
-        loadedCount: (old['items'] as List?)?.length ?? 0,
+        loadedCount:
+            (old['items'] as List?)?.length ??
+            old['coverage']?['loaded_count'] as int? ??
+            0,
       );
     } catch (_) {
       /* A malformed disposable snapshot can be replaced. */
     }
   }
   coverage ??= CollectionCoverage(loadedCount: request.total);
-  return jsonEncode({
+  return {
     'saved_at': request.at.toIso8601String(),
     'coverage': coverage
         .withCount(request.total)
         .retained(request.items.length, request.at)
         .toJson(),
-    'items': [for (final item in request.items) item.toJson()],
-  });
+  };
+}
+
+String _encodeCollections(_CollectionWrite request) => jsonEncode({
+  ..._collectionHeader(request),
+  'items': [for (final item in request.items) item.toJson()],
+});
+
+CollectionCacheParts _encodeCollectionParts(_CollectionWrite request) {
+  const chunkSize = 64;
+  final parts = <String>[];
+  for (var start = 0; start < request.items.length; start += chunkSize) {
+    final end = (start + chunkSize).clamp(0, request.items.length);
+    parts.add(
+      [
+        for (var i = start; i < end; i++) jsonEncode(request.items[i].toJson()),
+      ].join(','),
+    );
+  }
+  return CollectionCacheParts(jsonEncode(_collectionHeader(request)), parts);
 }
 
 String? _invalidateCollection(({String payload, int subjectId}) request) {
@@ -197,35 +219,45 @@ class SnapshotCache {
         ? collections.coverage
         : null;
     final savedAt = DateTime.now();
+    _CollectionWrite request(String? previous) => (
+      items: items,
+      total: total,
+      coverage: coverage,
+      previous: previous,
+      at: savedAt,
+    );
+    if (items.length >= 100) {
+      return _cache.writeCollectionParts(
+        collectionsKey(username),
+        (previous) => compute(
+          _encodeCollectionParts,
+          request(previous),
+          debugLabel: 'cache.collections.encode',
+        ),
+        readExisting: coverage == null,
+      );
+    }
     final large =
-        items.length >= 100 ||
         items.fold<int>(
-              0,
-              (size, item) =>
-                  size +
-                  item.subject.summary.length +
-                  item.comment.length +
-                  item.subject.name.length +
-                  item.subject.nameCn.length,
-            ) >=
-            64 * 1024;
+          0,
+          (size, item) =>
+              size +
+              item.subject.summary.length +
+              item.comment.length +
+              item.subject.name.length +
+              item.subject.nameCn.length,
+        ) >=
+        64 * 1024;
     return _cache.updateEncoded(
       collectionsKey(username),
       (previous) async {
-        final request = (
-          items: items,
-          total: total,
-          coverage: coverage,
-          previous: previous,
-          at: savedAt,
-        );
         return large || (previous?.length ?? 0) >= 64 * 1024
             ? compute(
                 _encodeCollections,
-                request,
+                request(previous),
                 debugLabel: 'cache.collections.encode',
               )
-            : _encodeCollections(request);
+            : _encodeCollections(request(previous));
       },
       readExisting: coverage == null,
       accountScoped: true,

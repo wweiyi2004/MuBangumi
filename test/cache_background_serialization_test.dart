@@ -56,6 +56,46 @@ void main() {
     );
   });
   test(
+    'large snapshots replace only changed parts and clean them up with their owner',
+    () async {
+      final values = List.generate(256, (i) => item(i + 1));
+      await snapshots.writeCollections('alice', values);
+      await snapshots.writeCollections('bob', values);
+      await db.execute('CREATE TEMP TABLE modified_parts(part INTEGER)');
+      await db.execute(
+        '''CREATE TEMP TRIGGER count_parts AFTER INSERT ON collection_cache_parts
+      BEGIN INSERT INTO modified_parts VALUES(NEW.part); END''',
+      );
+      values[100] = values[100].copyWith(rate: 9);
+      await snapshots.writeCollections('alice', values);
+      expect(await db.query('modified_parts'), [
+        {'part': 1},
+      ]);
+      expect((await snapshots.readCollections('alice'))![100].rate, 9);
+      expect((await snapshots.readCollections('bob'))![100].rate, 8);
+      await db.execute(
+        """CREATE TEMP TRIGGER fail_part BEFORE INSERT ON collection_cache_parts
+      WHEN NEW.part=2 BEGIN SELECT RAISE(ABORT,'simulated failure'); END""",
+      );
+      values[0] = values[0].copyWith(rate: 1);
+      values[128] = values[128].copyWith(rate: 2);
+      await snapshots.writeCollections('alice', values);
+      expect((await snapshots.readCollections('alice'))!.first.rate, 8);
+      await snapshots.writeCollections('alice', values.take(2).toList());
+      expect(
+        await db.query(
+          'collection_cache_parts',
+          where: 'cache_key=?',
+          whereArgs: [SnapshotCache.collectionsKey('alice')],
+        ),
+        isEmpty,
+      );
+      expect(await snapshots.readCollections('alice'), hasLength(2));
+      await cache.clearAccountData();
+      expect(await db.query('collection_cache_parts'), isEmpty);
+    },
+  );
+  test(
     'account clearing waits for in-flight encoding and preserves the next account',
     () async {
       final started = Completer<void>(), gate = Completer<String?>();

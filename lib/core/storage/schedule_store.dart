@@ -147,21 +147,37 @@ class ScheduleStore {
 
   /// Notification ownership survives deleted seasons and application restarts.
   /// Null identifies installations that predate notification ID tracking.
-  Future<Set<int>?> readReminderIds() async {
+  Future<Set<int>?> readReminderIds() async => (await readReminderState())?.ids;
+
+  Future<({Set<int> ids, Map<int, String> plans})?> readReminderState() async {
     final database = await _open();
     final rows = await database.query('schedule_reminder_state');
     if (rows.isEmpty) return null;
     final ids = jsonDecode(rows.single['ids_json']! as String) as List;
-    return {for (final id in ids) id as int};
+    final plans = jsonDecode(rows.single['plans_json'] as String) as Map;
+    return (
+      ids: {for (final id in ids) id as int},
+      plans: {
+        for (final entry in plans.entries)
+          int.parse(entry.key as String): entry.value as String,
+      },
+    );
   }
 
-  Future<void> writeReminderIds(Set<int> ids) => _write(() async {
-    final database = await _open();
-    await database.insert('schedule_reminder_state', {
-      'id': 1,
-      'ids_json': jsonEncode(ids.toList()),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
-  });
+  Future<void> writeReminderIds(Set<int> ids) => writeReminderState(ids, {});
+
+  Future<void> writeReminderState(Set<int> ids, Map<int, String> plans) =>
+      _write(() async {
+        final database = await _open();
+        await database.insert('schedule_reminder_state', {
+          'id': 1,
+          'ids_json': jsonEncode(ids.toList()),
+          'plans_json': jsonEncode({
+            for (final entry in plans.entries)
+              entry.key.toString(): entry.value,
+          }),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      });
 
   @visibleForTesting
   Future<void> close() async {
@@ -179,7 +195,7 @@ class ScheduleStore {
     return factory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: configurePersonalDatabase,
         onCreate: (database, _) async {
           await database.execute('''
@@ -192,7 +208,13 @@ class ScheduleStore {
           await _createReminderIdsTable(database);
         },
         onUpgrade: (database, oldVersion, _) async {
-          if (oldVersion < 2) await _createReminderIdsTable(database);
+          if (oldVersion < 2) {
+            await _createReminderIdsTable(database);
+          } else if (oldVersion < 3) {
+            await database.execute(
+              "ALTER TABLE schedule_reminder_state ADD COLUMN plans_json TEXT NOT NULL DEFAULT '{}'",
+            );
+          }
         },
       ),
     );
@@ -202,7 +224,8 @@ class ScheduleStore {
       database.execute('''
     CREATE TABLE schedule_reminder_state (
       id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
-      ids_json TEXT NOT NULL
+      ids_json TEXT NOT NULL,
+      plans_json TEXT NOT NULL DEFAULT '{}'
     )
   ''');
 }

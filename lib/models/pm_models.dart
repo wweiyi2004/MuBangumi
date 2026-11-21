@@ -1,4 +1,5 @@
 // Bangumi website private-message models (parsed from bgm.tv HTML).
+import 'package:html/parser.dart' as html_parser;
 
 class PmConversation {
   const PmConversation({
@@ -54,16 +55,19 @@ class PmMessage {
 
   /// Plain text approximation for list/chat bubbles.
   String get contentText {
-    final withoutTags = contentHtml
-        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-        .replaceAll(RegExp(r'<[^>]+>'), '')
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&quot;', '"')
+    // Parse once so numeric/named entities decode without recursively decoding
+    // literal text such as &amp;#39; or interpreting escaped tags as markup.
+    return (html_parser
+                .parseFragment(
+                  contentHtml.replaceAll(
+                    RegExp(r'<br\s*/?>', caseSensitive: false),
+                    '\n',
+                  ),
+                )
+                .text ??
+            '')
+        .replaceAll('\u00a0', ' ')
         .trim();
-    return withoutTags;
   }
 }
 

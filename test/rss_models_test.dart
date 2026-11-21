@@ -3,6 +3,37 @@ import 'package:mubangumi/core/network/rss_fetcher.dart';
 import 'package:mubangumi/models/rss_models.dart';
 
 void main() {
+  const defaults = RssBinding(
+    id: 1,
+    sourceId: 1,
+    subjectId: 1,
+    subjectName: 'Show',
+  );
+  for (final word in ['Special', 'Aspect', 'Space', 'response', 'spacious']) {
+    test('default exclusions keep normal word $word', () {
+      expect(defaults.matchesTitle('[Sub] Show $word - 01 [1080p]'), isTrue);
+    });
+  }
+  for (final label in [
+    'SP',
+    'sp01',
+    '[SP02]',
+    'NC-OP',
+    'NC-ED',
+    'NCOP',
+    'nced',
+    '合集',
+    '特典',
+  ]) {
+    test('default exclusions still reject release label $label', () {
+      expect(defaults.matchesTitle('[Sub] Show $label [1080p]'), isFalse);
+    });
+  }
+  test('stored default exclusions use the same word boundaries', () {
+    final restored = RssBinding.fromRow(defaults.toRow());
+    expect(restored.matchesTitle('Show Space - 01'), isTrue);
+    expect(restored.matchesTitle('Show SP01'), isFalse);
+  });
   test('binding matches title with keywords and excludes', () {
     const binding = RssBinding(
       id: 1,

@@ -44,6 +44,55 @@ Future<void> show(
 }
 
 void main() {
+  test('content links accept only exact official website destinations', () {
+    expect(
+      communityContentUri('/subject/1').toString(),
+      'https://bgm.tv/subject/1',
+    );
+    for (final host in ['bgm.tv', 'bangumi.tv', 'chii.in']) {
+      expect(communityContentUri('https://$host/subject/1'), isNotNull);
+    }
+    for (final url in [
+      'https://evil.bgm.tv',
+      '//evil.bgm.tv',
+      'https://example.com',
+      'https://bgm.tv.evil.com',
+      'https://user@bgm.tv',
+      'https://bgm.tv:444',
+      'http://bgm.tv',
+      'javascript:alert(1)',
+    ]) {
+      expect(communityContentUri(url), isNull, reason: url);
+    }
+    expect(
+      communityContentUri('https://lain.bgm.tv/image.jpg', image: true),
+      isNotNull,
+    );
+  });
+  for (final isHtml in [false, true]) {
+    testWidgets(
+      'untrusted ${isHtml ? 'HTML' : 'BBCode'} links render without a tap action',
+      (tester) async {
+        final source = isHtml
+            ? '<a href="https://evil.bgm.tv">不可信链接</a>'
+            : '[url=https://evil.bgm.tv]不可信链接[/url]';
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: isHtml
+                  ? CommunityRichContent.html(source)
+                  : CommunityRichContent(source),
+            ),
+          ),
+        );
+        final textSpans = tester
+            .widgetList<SelectableText>(find.byType(SelectableText))
+            .expand((text) => spans(text.textSpan!));
+        expect(textSpans.where((span) => span.recognizer != null), isEmpty);
+        expect(find.textContaining('不可信链接', findRichText: true), findsWidgets);
+      },
+    );
+  }
   testWidgets(
     'changing plain content resets expansion for the replacement post',
     (tester) async {

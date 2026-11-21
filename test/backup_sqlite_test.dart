@@ -317,6 +317,27 @@ void main() {
     await write;
     expect(snapshot.data[BackupCategory.people]!.single['note'], 'queued');
   });
+  test('export reports archive validation errors and can be retried', () async {
+    final repo = target.repository();
+    const categories = {BackupCategory.pins};
+    await target.browsing.saveHomePins(backupOwner.id, [0x80000000]);
+    await expectLater(
+      repo.export(backupOwner, categories),
+      throwsA(
+        isA<BackupException>().having(
+          (error) => error.message,
+          'message',
+          '数值字段超出范围',
+        ),
+      ),
+    );
+
+    await target.browsing.saveHomePins(backupOwner.id, [123]);
+    final exported = await repo.export(backupOwner, categories);
+    expect(BackupArchive.decode(exported.encode()).data, {
+      BackupCategory.pins: [backupPin(123, 0)],
+    });
+  });
   test(
     'pre-2.1 schedule payload exports with disabled reminder defaults',
     () async {

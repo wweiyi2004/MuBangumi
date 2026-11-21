@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -64,10 +65,13 @@ DateTime nextWeeklyReminder({
 }
 
 class ScheduleReminderService implements ScheduleReminderGateway {
-  ScheduleReminderService._() : _store = ScheduleStore.shared;
+  ScheduleReminderService._()
+    : _store = ScheduleStore.shared,
+      _now = DateTime.now;
 
   @visibleForTesting
-  ScheduleReminderService.test(this._store);
+  ScheduleReminderService.test(this._store, {DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   static final shared = ScheduleReminderService._();
 
@@ -79,6 +83,7 @@ class ScheduleReminderService implements ScheduleReminderGateway {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   final ScheduleStore _store;
+  final DateTime Function() _now;
   Future<void> _syncTail = Future<void>.value();
   final StreamController<ScheduleReminderTarget> _openedController =
       StreamController<ScheduleReminderTarget>.broadcast();
@@ -201,14 +206,15 @@ class ScheduleReminderService implements ScheduleReminderGateway {
     timezone.setLocalLocation(timezone.getLocation(zone.identifier));
 
     final pending = await _plugin.pendingNotificationRequests();
-    final storedIds = await _store.readReminderIds();
-    final ownedIds = storedIds ?? <int>{};
+    final stored = await _store.readReminderState();
+    final ownedIds = {...?stored?.ids};
+    final pendingIds = {for (final request in pending) request.id};
     for (final request in pending) {
       // One-time upgrade: before ID tracking, weekly reminders were this app's
       // only local notifications. Adopt Windows' payload-less pending toasts,
       // including reminders whose season has already been deleted.
       final legacyWindowsReminder =
-          storedIds == null && Platform.isWindows && request.payload == null;
+          stored == null && Platform.isWindows && request.payload == null;
       if (legacyWindowsReminder ||
           request.payload?.startsWith(_payloadPrefix) == true) {
         ownedIds.add(request.id);
@@ -231,7 +237,9 @@ class ScheduleReminderService implements ScheduleReminderGateway {
       for (final request in pending)
         if (!ownedIds.contains(request.id)) request.id,
     };
-    final planned = <int, (SeasonKey, ScheduleItem, int)>{};
+    final now = timezone.TZDateTime.from(_now(), timezone.local);
+    final planned = <int, (SeasonKey, ScheduleItem, timezone.TZDateTime)>{};
+    final signatures = <int, String>{};
     for (final entry in reminders.values) {
       final (season, item) = entry;
       for (
@@ -239,35 +247,69 @@ class ScheduleReminderService implements ScheduleReminderGateway {
         week < (Platform.isWindows ? windowsReminderWeeks : 1);
         week++
       ) {
-        var id = _notificationId(season, item.subjectId, week);
+        final scheduled = _scheduledDate(now, item, week);
+        // The same calendar week keeps its ID as the eight-week window advances.
+        final day = DateTime.utc(
+          scheduled.year,
+          scheduled.month,
+          scheduled.day,
+        );
+        final slot = Platform.isWindows
+            ? (day.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay ~/ 7) %
+                  windowsReminderWeeks
+            : 0;
+        var id = _notificationId(season, item.subjectId, slot);
         while (!usedIds.add(id)) {
           id = (id + 1) & 0x7fffffff;
         }
-        planned[id] = (season, item, week);
+        planned[id] = (season, item, scheduled);
+        signatures[id] = jsonEncode([
+          season.id,
+          item.subjectId,
+          item.displayName,
+          zone.identifier,
+          item.weekday,
+          item.reminderHour,
+          item.reminderMinute,
+          if (Platform.isWindows) scheduled.millisecondsSinceEpoch,
+        ]);
       }
     }
 
     // Persist BEFORE touching the OS. If cancellation/scheduling fails or the
     // process exits midway, the next reconciliation can still clean up every
     // attempted ID. Windows pending requests have no payload to recover it from.
-    await _store.writeReminderIds({...ownedIds, ...planned.keys});
+    final kept = {
+      for (final entry in signatures.entries)
+        if (ownedIds.contains(entry.key) &&
+            pendingIds.contains(entry.key) &&
+            stored?.plans[entry.key] == entry.value)
+          entry.key: entry.value,
+    };
+    if (stored != null &&
+        kept.length == planned.length &&
+        setEquals(ownedIds, planned.keys.toSet()) &&
+        mapEquals(stored.plans, kept)) {
+      return;
+    }
+    // Only confirmed, untouched registrations may survive a partial failure.
+    await _store.writeReminderState({...ownedIds, ...planned.keys}, kept);
     for (final request in pending) {
-      if (ownedIds.contains(request.id)) {
+      if (ownedIds.contains(request.id) && !kept.containsKey(request.id)) {
         await _plugin.cancel(id: request.id);
       }
     }
-    final now = timezone.TZDateTime.now(timezone.local);
     for (final entry in planned.entries) {
-      final (season, item, week) = entry.value;
+      if (kept.containsKey(entry.key)) continue;
+      final (season, item, scheduled) = entry.value;
       await _schedule(
         id: entry.key,
         season: season,
         item: item,
-        week: week,
-        now: now,
+        scheduled: scheduled,
       );
     }
-    await _store.writeReminderIds(planned.keys.toSet());
+    await _store.writeReminderState(planned.keys.toSet(), signatures);
   }
 
   ScheduleReminderTarget? takePendingOpen() {
@@ -276,37 +318,36 @@ class ScheduleReminderService implements ScheduleReminderGateway {
     return target;
   }
 
+  timezone.TZDateTime _scheduledDate(
+    timezone.TZDateTime now,
+    ScheduleItem item,
+    int week,
+  ) {
+    return nextWeeklyReminder(
+          now: timezone.TZDateTime(
+            now.location,
+            now.year,
+            now.month,
+            now.day + week * 7,
+            now.hour,
+            now.minute,
+            now.second,
+            now.millisecond,
+            now.microsecond,
+          ),
+          weekday: item.weekday!,
+          hour: item.reminderHour,
+          minute: item.reminderMinute,
+        )
+        as timezone.TZDateTime;
+  }
+
   Future<void> _schedule({
     required int id,
     required SeasonKey season,
     required ScheduleItem item,
-    required int week,
-    required timezone.TZDateTime now,
+    required timezone.TZDateTime scheduled,
   }) async {
-    final next = nextWeeklyReminder(
-      now: timezone.TZDateTime(
-        now.location,
-        now.year,
-        now.month,
-        now.day + week * 7,
-        now.hour,
-        now.minute,
-        now.second,
-        now.millisecond,
-        now.microsecond,
-      ),
-      weekday: item.weekday!,
-      hour: item.reminderHour,
-      minute: item.reminderMinute,
-    );
-    final scheduled = timezone.TZDateTime(
-      timezone.local,
-      next.year,
-      next.month,
-      next.day,
-      next.hour,
-      next.minute,
-    );
     await _plugin.zonedSchedule(
       id: id,
       title: '${item.displayName} 追番提醒',

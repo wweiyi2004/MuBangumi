@@ -6,11 +6,21 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/website_identity.dart';
 import 'package:mubangumi/core/auth/website_session.dart';
+import 'package:mubangumi/core/network/pm_html_parser.dart';
 import 'package:mubangumi/core/network/pm_service.dart';
 import 'package:mubangumi/models/pm_models.dart';
 import 'package:mubangumi/state/pm_mailbox_controller.dart';
 
 const _mailbox = '<div class="pm-conversation-list"></div>';
+
+class _CountingParser extends PmHtmlParser {
+  int pages = 0;
+  @override
+  PmHtmlPage parsePage(String source) {
+    pages++;
+    return super.parsePage(source);
+  }
+}
 
 class _Store extends WebsiteSessionStore {
   WebsiteSessionSnapshot value = WebsiteSessionSnapshot(
@@ -49,6 +59,188 @@ ResponseBody _response(
 );
 
 void main() {
+  test(
+    'concurrent inbox reads share the page used for login and mailbox checks',
+    () async {
+      final parser = _CountingParser();
+      final adapter = _Adapter(
+        (_, _) => _response(
+          '<div id="dock"><a href="/user/reader">reader</a></div>'
+          '<script src="/cdn-cgi/challenge-platform/scripts/jsd/"></script>$_mailbox',
+        ),
+      );
+      final service = PmService(
+        sessionStore: _Store(),
+        dio: Dio()..httpClientAdapter = adapter,
+        parser: parser,
+      );
+      addTearDown(service.dispose);
+      for (final items in await Future.wait([
+        service.loadInbox(),
+        service.loadInbox(),
+      ])) {
+        expect(items, isEmpty);
+      }
+      expect(adapter.calls, 1);
+      expect(parser.pages, 1);
+    },
+  );
+  test(
+    'valid compose form for a login-prefixed recipient keeps the session',
+    () async {
+      const form =
+          '<input name="formhash" value="fixture"><input name="msg_receivers" value="23">';
+      final failures = <WebsiteAccessStatus>[];
+      final service =
+          PmService(
+              sessionStore: _Store(),
+              dio: Dio()
+                ..httpClientAdapter = _Adapter((_, _) => _response(form)),
+            )
+            ..onWebsiteSessionFailure = (status, _, {Uri? recoveryUri}) {
+              failures.add(status);
+              return true;
+            };
+      addTearDown(service.dispose);
+      expect(
+        (await service.loadComposeParams('login_reader')).msgReceivers,
+        '23',
+      );
+      expect(failures, isEmpty);
+    },
+  );
+
+  test(
+    'canonical mailbox redirect keeps later pages and respects explicit paging',
+    () async {
+      final service = PmService(
+        sessionStore: _Store(),
+        dio: Dio()
+          ..httpClientAdapter = _Adapter((request, _) {
+            final page = request.uri.queryParameters['page'] ?? '1';
+            if (request.path == '/pm/outbox.chii') {
+              return _response(
+                '',
+                status: 302,
+                headers: {
+                  'location': [page == '3' ? '/pm?page=4' : '/pm'],
+                },
+              );
+            }
+            return _response(
+              '<div class="pm-conversation-list"><a class="pm-conversation-item" href="/pm/conversation/$page.chii"></a></div>',
+            );
+          }),
+      );
+      addTearDown(service.dispose);
+      final box = PmMailboxController(service.loadOutbox);
+      addTearDown(box.dispose);
+      await box.refresh();
+      await box.loadMore();
+      await box.loadMore();
+      expect(box.items.map((row) => row.id), ['1', '2', '4']);
+    },
+  );
+  for (final (location, path, query) in [
+    ('inbox.chii?page=2', '/pm/inbox.chii', {'page': '2'}),
+    ('?page=2', '/pm/outbox.chii', {'page': '2'}),
+    ('./inbox.chii?page=3', '/pm/inbox.chii', {'page': '3'}),
+    ('../pm/inbox.chii', '/pm/inbox.chii', <String, String>{}),
+    ('login', '/pm/login', <String, String>{}),
+  ]) {
+    test(
+      'PM redirect resolves $location against the current request',
+      () async {
+        final requests = <RequestOptions>[];
+        final adapter = _Adapter((options, count) {
+          requests.add(options);
+          return count == 1
+              ? _response(
+                  '',
+                  status: 302,
+                  headers: {
+                    'location': [location],
+                  },
+                )
+              : _response(_mailbox);
+        });
+        final service = PmService(
+          sessionStore: _Store(),
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+        addTearDown(service.dispose);
+        expect(await service.loadOutbox(), isEmpty);
+        expect(requests.last.path, path);
+        expect(requests.last.queryParameters, query);
+        expect(adapter.calls, 2);
+      },
+    );
+  }
+  for (final location in ['../login', '/login']) {
+    test('$location expires login without following or replaying', () async {
+      final failures = <WebsiteAccessStatus>[];
+      final adapter = _Adapter(
+        (_, _) => _response(
+          '',
+          status: 302,
+          headers: {
+            'location': [location],
+          },
+        ),
+      );
+      final service =
+          PmService(
+              sessionStore: _Store(),
+              dio: Dio()..httpClientAdapter = adapter,
+            )
+            ..onWebsiteSessionFailure = (status, _, {Uri? recoveryUri}) {
+              failures.add(status);
+              return true;
+            };
+      addTearDown(service.dispose);
+      await expectLater(service.loadOutbox(), throwsA(isA<PmAuthException>()));
+      expect(adapter.calls, 1);
+      expect(failures, [WebsiteAccessStatus.expired]);
+    });
+  }
+  for (final location in [
+    '//evil.bgm.tv/pm',
+    'https://bgm.tv.evil.com/pm',
+    'https://bgm.tv:444/pm',
+    'https://user@bgm.tv/pm',
+    'http://bgm.tv/pm',
+    '../subject/1',
+    '',
+  ]) {
+    test(
+      'PM rejects untrusted redirect $location without expiring login',
+      () async {
+        final failures = <WebsiteAccessStatus>[];
+        final adapter = _Adapter(
+          (_, _) => _response(
+            '',
+            status: 302,
+            headers: {
+              'location': [location],
+            },
+          ),
+        );
+        final service =
+            PmService(
+                sessionStore: _Store(),
+                dio: Dio()..httpClientAdapter = adapter,
+              )
+              ..onWebsiteSessionFailure = (status, _, {Uri? recoveryUri}) {
+                failures.add(status);
+                return true;
+              };
+        addTearDown(service.dispose);
+        await expectLater(service.loadOutbox(), throwsA(isA<PmException>()));
+        expect(adapter.calls, 1);
+        expect(failures, isEmpty);
+      },
+    );
+  }
   for (final type in [
     DioExceptionType.connectionError,
     DioExceptionType.receiveTimeout,
@@ -374,6 +566,98 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('outbox follows the real same-site redirect to the mailbox', () async {
+    final requests = <RequestOptions>[];
+    final adapter = _Adapter((options, _) {
+      requests.add(options);
+      if (options.path == '/pm/outbox.chii') {
+        return _response(
+          '',
+          status: 302,
+          headers: {
+            'location': ['/pm'],
+          },
+        );
+      }
+      return _response(_mailbox);
+    });
+    final service = PmService(
+      sessionStore: _Store(),
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+    addTearDown(service.dispose);
+
+    expect(await service.loadOutbox(), isEmpty);
+    expect(requests.map((request) => request.path), ['/pm/outbox.chii', '/pm']);
+    expect(requests.last.queryParameters, isEmpty);
+  });
+
+  test(
+    'mailbox reads never follow a credential-bearing external redirect',
+    () async {
+      final adapter = _Adapter(
+        (_, _) => _response(
+          '',
+          status: 302,
+          headers: {
+            'location': ['https://example.com/pm'],
+          },
+        ),
+      );
+      final service = PmService(
+        sessionStore: _Store(),
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(service.loadInbox(), throwsA(isA<PmException>()));
+      expect(adapter.calls, 1);
+    },
+  );
+
+  test(
+    'a login redirect still expires the website session without following it',
+    () async {
+      final adapter = _Adapter(
+        (_, _) => _response(
+          '',
+          status: 302,
+          headers: {
+            'location': ['/login'],
+          },
+        ),
+      );
+      final service = PmService(
+        sessionStore: _Store(),
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(service.loadInbox(), throwsA(isA<PmAuthException>()));
+      expect(adapter.calls, 1);
+    },
+  );
+
+  test('same-site mailbox redirect loops are bounded', () async {
+    final adapter = _Adapter(
+      (_, _) => _response(
+        '',
+        status: 302,
+        headers: {
+          'location': ['/pm'],
+        },
+      ),
+    );
+    final service = PmService(
+      sessionStore: _Store(),
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+    addTearDown(service.dispose);
+
+    await expectLater(service.loadInbox(), throwsA(isA<PmException>()));
+    expect(adapter.calls, 4);
   });
 
   test('a real 503 challenge is classified through the HTTP adapter', () async {

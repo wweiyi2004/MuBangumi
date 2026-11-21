@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
+import '../../models/community_models.dart';
 import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
@@ -55,19 +56,64 @@ class CommunityDraftStore implements CommunityDraftRepository {
   @override
   Future<CommunityDraftSlot> loadVersioned(String key) async {
     await _writes.done;
-    final db = await _open();
-    final rows = await db.query(
-      'draft',
-      where: 'draft_key = ?',
-      whereArgs: [key],
-    );
-    if (rows.isEmpty) return const CommunityDraftSlot();
-    final row = rows.single;
+    final (row, revision) = await _draftRow(await _open(), key);
     return CommunityDraftSlot(
-      revision: row['revision'] as int,
-      data: row['deleted'] == 1
+      revision: revision,
+      data: row == null || row['deleted'] == 1
           ? null
           : (title: row['title'] as String, content: row['content'] as String),
+    );
+  }
+
+  // Older installs and backups may contain either spelling, or both. Keep
+  // both bodies recoverable and resolve an uncertain submission first.
+  Future<(Map<String, Object?>?, int)> _draftRow(
+    DatabaseExecutor db,
+    String key,
+  ) async {
+    final keys = [key];
+    try {
+      final parts = jsonDecode(key);
+      if (parts is List &&
+          parts.length == 5 &&
+          parts[1] == 'topic' &&
+          parts.last is String) {
+        final id = CommunityPost.canonicalPostId(parts.last as String);
+        if (RegExp(r'^\d+$').hasMatch(id)) {
+          parts.last = parts.last == id ? 'post_$id' : id;
+          keys.add(jsonEncode(parts));
+        }
+      }
+    } on FormatException {
+      // Plain keys used by older callers have no alternative spelling.
+    }
+    final rows = await db.query(
+      'draft',
+      where: 'draft_key IN (${keys.map((_) => '?').join(',')})',
+      whereArgs: keys,
+      orderBy: 'deleted ASC, updated_at DESC, draft_key ASC',
+    );
+    var selected = rows.firstOrNull;
+    if (rows.length == 2 && rows.last['deleted'] == 0) {
+      for (final row in rows) {
+        try {
+          final data = jsonDecode(row['content'] as String);
+          if (data is Map &&
+              data['mubangumi_draft'] == 'reply' &&
+              data['attempted_at'] != null) {
+            selected = row;
+            break;
+          }
+        } on FormatException {
+          // A legacy plain-text draft has no outstanding attempt.
+        }
+      }
+    }
+    // Any write to either spelling invalidates prior editors, including after
+    // clearing one draft exposes the other.
+    return (
+      selected,
+      rows.fold<int>(0, (sum, row) => sum + (row['revision'] as int)),
     );
   }
 
@@ -92,22 +138,16 @@ class CommunityDraftStore implements CommunityDraftRepository {
   }) {
     return _writes.run(
       () async => (await _open()).transaction((txn) async {
-        final rows = await txn.query(
-          'draft',
-          columns: ['revision'],
-          where: 'draft_key = ?',
-          whereArgs: [key],
-        );
-        final revision = rows.isEmpty ? 0 : rows.single['revision'] as int;
+        final (row, revision) = await _draftRow(txn, key);
         if (expectedRevision != null && expectedRevision != revision) {
           throw const CommunityDraftConflict();
         }
         await txn.insert('draft', {
-          'draft_key': key,
+          'draft_key': row?['draft_key'] ?? key,
           'title': draft.title,
           'content': draft.content,
           'updated_at': DateTime.now().millisecondsSinceEpoch,
-          'revision': revision + 1,
+          'revision': ((row?['revision'] as int?) ?? 0) + 1,
           'deleted': draft.title.isEmpty && draft.content.isEmpty ? 1 : 0,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
         return revision + 1;

@@ -564,6 +564,10 @@ class _CommunityBrowserState extends ConsumerState<_CommunityBrowser> {
     final initial = Uri.tryParse(widget.initialUrl);
     if (initial != null && isBangumiCommunityHost(initial)) {
       _lastBangumiUrl = widget.initialUrl;
+    } else {
+      _error = '不支持在内嵌浏览器中打开此地址';
+      _loading = false;
+      return;
     }
     if (Platform.isWindows) {
       unawaited(_initializeWindows());
@@ -629,6 +633,15 @@ class _CommunityBrowserState extends ConsumerState<_CommunityBrowser> {
       await _waitForBrowser(controller.setDefaultContextMenusEnabled(true));
       if (!mounted) return;
       await _waitForBrowser(
+        controller.setAllowedNavigationOrigins(const [
+          'https://bgm.tv',
+          'https://bangumi.tv',
+          'https://chii.in',
+          'https://challenges.cloudflare.com',
+        ]),
+      );
+      if (!mounted) return;
+      await _waitForBrowser(
         WebsiteCookieBridge.injectWindows(controller, widget.seedCookies),
       );
       if (!mounted) return;
@@ -664,8 +677,8 @@ class _CommunityBrowserState extends ConsumerState<_CommunityBrowser> {
     }
   }
 
-  /// WebView2 has no NavigationStarting hook, so the whitelist is applied
-  /// after the URL changes.
+  /// Native NavigationStarting rejects untrusted requests before this event.
+  /// This handler hands blocked top-level attempts to the external browser.
   void _handleWindowsUrl(String url) {
     _currentUrl = url;
     _notify();
@@ -708,7 +721,7 @@ class _CommunityBrowserState extends ConsumerState<_CommunityBrowser> {
         mobile.NavigationDelegate(
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
-            if (uri == null) return mobile.NavigationDecision.navigate;
+            if (uri == null) return mobile.NavigationDecision.prevent;
             if (isBangumiCommunityHost(uri) ||
                 isBenignEmbeddedWebViewUrl(uri)) {
               return mobile.NavigationDecision.navigate;

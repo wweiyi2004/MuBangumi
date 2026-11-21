@@ -170,6 +170,7 @@ class CommunityHtmlParser {
       htmlBody: body?.innerHtml ?? '',
       images: body == null ? const [] : _images(body),
       meta: meta,
+      createdAtMinutePrecision: true,
       createdAt: parts.length == 5
           ? DateTime.utc(
               parts[0],
@@ -181,6 +182,7 @@ class CommunityHtmlParser {
           : null,
       isOriginal: isOriginal,
       isNested: isNested,
+      replyTo: isOriginal || isNested ? null : 0,
     );
   }
 

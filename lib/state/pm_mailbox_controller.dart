@@ -44,13 +44,16 @@ class PmMailboxController extends ChangeNotifier {
     if (_disposed) return Future.value();
     if (!supersede && _refresh != null) return _refresh!;
     final generation = ++_generation;
-    _retainedItems = preserveHistory ? items : const [];
-    _freshItems = const [];
     refreshing = true;
     loadingMore = false;
     error = null;
     moreError = null;
-    final future = _fetch(generation, 1, append: false);
+    final future = _fetch(
+      generation,
+      1,
+      append: false,
+      preserveHistory: preserveHistory,
+    );
     _refresh = future;
     notifyListeners();
     return future;
@@ -71,10 +74,16 @@ class PmMailboxController extends ChangeNotifier {
     return _fetch(_generation, _page + 1, append: true);
   }
 
-  Future<void> _fetch(int generation, int page, {required bool append}) async {
+  Future<void> _fetch(
+    int generation,
+    int page, {
+    required bool append,
+    bool preserveHistory = false,
+  }) async {
     try {
       final next = await Future.sync(() => _load(page: page));
       if (!_current(generation)) return;
+      if (!append) _retainedItems = preserveHistory ? items : const [];
       final known = append
           ? _freshItems.map((item) => item.id).toSet()
           : <String>{};

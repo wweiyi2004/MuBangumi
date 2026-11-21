@@ -8,6 +8,44 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  test(
+    'v2 reminder ownership survives migration and confirmed plans survive reopen',
+    () async {
+      sqfliteFfiInit();
+      final directory = await Directory.systemTemp.createTemp(
+        'mubangumi-reminders-',
+      );
+      final file = path.join(directory.path, 'schedule.sqlite');
+      final old = await databaseFactoryFfi.openDatabase(
+        file,
+        options: OpenDatabaseOptions(
+          version: 2,
+          onCreate: (db, _) async {
+            await db.execute(
+              'CREATE TABLE schedule_reminder_state (id INTEGER PRIMARY KEY, ids_json TEXT NOT NULL)',
+            );
+            await db.insert('schedule_reminder_state', {
+              'id': 1,
+              'ids_json': '[42]',
+            });
+          },
+        ),
+      );
+      await old.close();
+      final store = ScheduleStore.test(databasePath: file);
+      try {
+        final migrated = await store.readReminderState();
+        expect(migrated!.ids, {42});
+        expect(migrated.plans, isEmpty);
+        await store.writeReminderState({42}, {42: 'confirmed'});
+        await store.close();
+        expect((await store.readReminderState())!.plans, {42: 'confirmed'});
+      } finally {
+        await store.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
   for (final corrupt in [
     '{broken',
     '[]',

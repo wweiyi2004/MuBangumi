@@ -6,9 +6,41 @@ import 'package:mubangumi/core/network/community_service.dart';
 import 'package:mubangumi/models/community_models.dart';
 import 'package:mubangumi/screens/notify_page.dart';
 import 'package:mubangumi/state/notify_controller.dart';
+import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/state/service_providers.dart';
 
 void main() {
+  testWidgets(
+    'opening a partial all-notices page preserves the full unread count',
+    (tester) async {
+      final service = _Notices()..totalUnreadFixture = 60;
+      final badge = NotifyBadgeController(
+        isAuthenticated: () => true,
+        noticeLoader: () => service.loadNotices(unreadOnly: true),
+      )..updateSession(SessionPhase.signedIn);
+      final container = ProviderContainer(
+        overrides: [
+          communityServiceProvider.overrideWithValue(service),
+          notifyBadgeProvider.overrideWith((ref) => badge),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pump();
+      expect(container.read(notifyBadgeProvider).unreadCount, 60);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: NotifyPage()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('共 65 条 · 显示 40 条'), findsOneWidget);
+      expect(container.read(notifyBadgeProvider).unreadCount, 60);
+      badge.setForeground(false);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets('old clear response cannot leave the new account toolbar busy', (
     tester,
   ) async {
@@ -112,6 +144,7 @@ Future<void> _show(WidgetTester tester, _Notices service) async {
 }
 
 class _Notices extends CommunityService {
+  int? totalUnreadFixture;
   Completer<bool>? pendingStatus;
   Completer<void>? pendingAccept;
   Completer<void>? pendingClear;
@@ -123,13 +156,33 @@ class _Notices extends CommunityService {
     int limit = 40,
     bool unreadOnly = false,
     bool refresh = false,
-  }) async => CommunityPageResult(
-    data: [
-      _notice(1, currentUsername == 'alice' ? 'bob' : 'dana'),
-      if (includeFast) _notice(2, 'eve'),
-    ],
-    total: includeFast ? 2 : 1,
-  );
+  }) async {
+    if (totalUnreadFixture != null) {
+      return CommunityPageResult(
+        data: [
+          for (var i = 0; i < limit; i++)
+            BangumiNotice(
+              id: i + 1,
+              title: '',
+              type: 15,
+              mainId: 0,
+              relatedId: 0,
+              unread: true,
+              createdAt: DateTime(2026),
+            ),
+        ],
+        total: unreadOnly ? totalUnreadFixture! : 65,
+      );
+    }
+    return CommunityPageResult(
+      data: [
+        _notice(1, currentUsername == 'alice' ? 'bob' : 'dana'),
+        if (includeFast) _notice(2, 'eve'),
+      ],
+      total: includeFast ? 2 : 1,
+    );
+  }
+
   BangumiNotice _notice(int id, String sender) => BangumiNotice(
     id: id,
     title: '',

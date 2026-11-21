@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/network/bangumi_endpoints.dart';
 import '../core/network/bangumi_smiles.dart';
+import '../core/auth/website_navigation.dart';
 
 /// Resolve website-relative links and enforce the same rules for every renderer.
 Uri? communityContentUri(String raw, {bool image = false}) {
@@ -22,6 +23,7 @@ Uri? communityContentUri(String raw, {bool image = false}) {
       uri.userInfo.isNotEmpty) {
     return null;
   }
+  if (!image && !isBangumiWebsiteNavigation(uri)) return null;
   return image ? Uri.tryParse(BangumiEndpoints.imageUrl(uri.toString())) : uri;
 }
 

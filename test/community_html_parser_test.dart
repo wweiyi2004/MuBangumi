@@ -55,6 +55,7 @@ void main() {
     expect(detail.posts.first.canEdit, isFalse);
     expect(detail.posts.first.rawBody, isEmpty);
     expect(detail.posts.last.isNested, isTrue);
+    expect(detail.posts.last.replyTo, isNull);
   });
 
   test('parses original post, replies, nested replies and images', () {
@@ -90,6 +91,8 @@ void main() {
     expect(detail.posts[1].body, '回复正文');
     expect(detail.posts[2].author, 'Carol');
     expect(detail.posts[2].isNested, isTrue);
+    expect(detail.posts[1].replyTo, 0);
+    expect(detail.posts[2].replyTo, isNull);
   });
 
   test('parseFormhash reads hidden inputs regardless of attribute order', () {

@@ -1,4 +1,5 @@
 import 'package:mubangumi/core/storage/community_cache.dart';
+import 'package:mubangumi/core/storage/collection_cache_parts.dart';
 import 'package:mubangumi/core/storage/serial_task_queue.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -24,6 +25,18 @@ class MemoryCommunityCache extends CommunityCache {
       return null;
     }
   }
+
+  @override
+  Future<void> writeCollectionParts(
+    String key,
+    Future<CollectionCacheParts> Function(String?) encode, {
+    required bool readExisting,
+  }) => updateEncoded(
+    key,
+    (previous) async => (await encode(previous)).payload,
+    readExisting: readExisting,
+    accountScoped: true,
+  );
 
   @override
   Future<void> updateEncoded(

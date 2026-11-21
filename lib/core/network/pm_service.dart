@@ -12,6 +12,7 @@ import '../../models/bangumi_models.dart';
 import 'bangumi_user_agent.dart';
 import 'pm_html_parser.dart';
 import '../diagnostics/account_diagnostics.dart';
+import '../diagnostics/background_diagnostics.dart';
 import 'account_diagnostics_interceptor.dart';
 
 /// Cookie-authenticated Bangumi website PM client (HTML endpoints).
@@ -61,7 +62,7 @@ class PmService {
   final PmHtmlParser _parser;
   final Dio _dio;
   final _formSessions = Expando<String>('PM form website session');
-  final _reads = <String, Future<String>>{};
+  final _reads = <String, Future<PmHtmlPage>>{};
   final Future<void> Function(Duration) _retryDelay;
   final DateTime Function() _now;
   String? _cooldownKey;
@@ -117,7 +118,7 @@ class PmService {
         );
       }
     }
-    final html = await _getHtml('/');
+    final pageHtml = await _getHtml('/');
     final current = await _requireSession();
     if (current.authenticationKey != session.authenticationKey) {
       throw const PmAuthException('网站登录已变化，请重新核对');
@@ -125,7 +126,7 @@ class PmService {
     if (current.requestKey != session.requestKey) {
       throw const PmException('验证期间网站会话已更新，请重试核对');
     }
-    final identifier = _parser.parseSignedInUser(html);
+    final identifier = pageHtml.signedInUser;
     if (identifier == null) {
       throw const PmException('暂时无法识别网站账号，已保留登录，请稍后重试');
     }
@@ -150,9 +151,15 @@ class PmService {
     String path, {
     required int page,
   }) async {
-    final html = await _getHtml(path, query: {'page': page});
-    final items = _parser.parseConversationList(html);
-    if (items.isEmpty && !_parser.hasMailboxLayout(html)) {
+    final pageHtml = await _getHtml(path, query: {'page': page});
+    final items = pageHtml.conversationList;
+    if (items.isEmpty && !pageHtml.hasMailboxLayout) {
+      if (BackgroundDiagnostics.enabled) {
+        BackgroundDiagnostics.record(
+          'pm_unrecognized_mailbox',
+          pageHtml.mailboxDiagnostic,
+        );
+      }
       throw const PmException('未能识别返回的消息列表，已保留当前记录，请稍后重试');
     }
     return items;
@@ -167,12 +174,12 @@ class PmService {
       query['thread'] = threadId;
     }
     String? sessionKey;
-    final html = await _getHtml(
+    final pageHtml = await _getHtml(
       '/pm/conversation/$conversationId.chii',
       onSession: (value) => sessionKey = value,
       query: query,
     );
-    final detail = _parser.parseConversationDetail(html);
+    final detail = pageHtml.conversationDetail;
     if (detail.messages.isEmpty && !detail.form.isValid) {
       throw const PmException('未能读取会话内容，已保留当前记录，请稍后重试');
     }
@@ -183,11 +190,11 @@ class PmService {
   Future<PmComposeParams> loadComposeParams(String userIdOrUsername) async {
     final encoded = Uri.encodeComponent(userIdOrUsername.trim());
     String? sessionKey;
-    final html = await _getHtml(
+    final pageHtml = await _getHtml(
       '/pm/compose/$encoded.chii',
       onSession: (value) => sessionKey = value,
     );
-    final params = _parser.parseComposeParams(html);
+    final params = pageHtml.composeParams;
     if (!params.isValid) {
       throw const PmException('无法获取发信参数，请确认对方用户存在且已同步网站登录');
     }
@@ -255,6 +262,9 @@ class PmService {
     } on PmAuthException catch (error) {
       throw PmPreflightAuthException(error.message);
     }
+    if (BackgroundDiagnostics.enabled) {
+      throw const PmPreflightAuthException('诊断模式仅检查私信目标，不会发送');
+    }
     try {
       final response = await _withHtmlSlot(() async {
         late final WebsiteSessionSnapshot current;
@@ -286,8 +296,9 @@ class PmService {
       });
       session = await _absorbCookies(response, session);
       final body = response.data ?? '';
-      if (WebsiteIdentityProbe.isChallenge(
-        body,
+      final pageHtml = _parser.parsePage(body);
+      if (WebsiteIdentityProbe.isChallengePage(
+        pageHtml,
         cfMitigated: response.headers.value('cf-mitigated'),
       )) {
         _reportFailure(
@@ -303,16 +314,17 @@ class PmService {
         _recordCooldown(response, session);
         _throwIfCoolingDown(session);
       }
-      if (_parser.looksLikeLoginPage(body) ||
+      if (pageHtml.looksLikeLoginPage ||
           response.statusCode == 401 ||
           isWebsiteLoginRedirect(
             response.statusCode,
             response.headers.value('location'),
+            requestUri: response.requestOptions.uri,
           )) {
         _reportFailure(WebsiteAccessStatus.expired, session, submitted: true);
         throw const PmAuthException();
       }
-      final submissionError = _parser.parseSubmissionError(body);
+      final submissionError = pageHtml.submissionError;
       if (submissionError != null) {
         throw PmException('发送失败：$submissionError');
       }
@@ -321,8 +333,7 @@ class PmService {
           response.statusCode != 302) {
         throw PmException('发送失败（HTTP ${response.statusCode}）');
       }
-      if (!_parser.hasSubmissionSuccess(body) &&
-          !_hasSubmissionRedirect(response)) {
+      if (!pageHtml.hasSubmissionSuccess && !_hasSubmissionRedirect(response)) {
         // An HTTP 200/form alone is not an acknowledgement of a write. Keep
         // the command for confirmation instead of silently discarding it.
         throw const PmDeliveryUncertain();
@@ -364,7 +375,7 @@ class PmService {
         ).hasMatch(destination.path);
   }
 
-  Future<String> _getHtml(
+  Future<PmHtmlPage> _getHtml(
     String path, {
     Map<String, dynamic>? query,
     void Function(String)? onSession,
@@ -384,13 +395,14 @@ class PmService {
     }
   }
 
-  Future<String> _readHtml(
+  Future<PmHtmlPage> _readHtml(
     String path,
     WebsiteSessionSnapshot session, {
     Map<String, dynamic>? query,
     bool retriedSession = false,
     bool retriedNetwork = false,
     bool retriedChallenge = false,
+    int redirectCount = 0,
   }) async {
     try {
       final response = await _withHtmlSlot(() async {
@@ -432,12 +444,25 @@ class PmService {
           retriedSession: true,
           retriedNetwork: retriedNetwork,
           retriedChallenge: retriedChallenge,
+          redirectCount: redirectCount,
         );
       }
       final html = response.data ?? '';
-      final location = response.realUri.toString();
-      if (WebsiteIdentityProbe.isChallenge(
-        html,
+      if (html.isEmpty) {
+        BackgroundDiagnostics.record('pm_empty_html_response', {
+          'status': response.statusCode,
+          'requestPath': response.requestOptions.uri.path,
+          'responsePath': response.realUri.path,
+          'location': Uri.tryParse(
+            response.headers.value('location') ?? '',
+          )?.path,
+          'contentType': response.headers.value('content-type'),
+          'contentLength': response.headers.value('content-length'),
+        });
+      }
+      final pageHtml = _parser.parsePage(html);
+      if (WebsiteIdentityProbe.isChallengePage(
+        pageHtml,
         cfMitigated: response.headers.value('cf-mitigated'),
       )) {
         if (!retriedChallenge) {
@@ -454,6 +479,7 @@ class PmService {
             retriedSession: retriedSession,
             retriedNetwork: retriedNetwork,
             retriedChallenge: true,
+            redirectCount: redirectCount,
           );
         }
         _reportFailure(
@@ -473,24 +499,57 @@ class PmService {
             query,
             retriedSession,
             retriedChallenge,
+            redirectCount,
           );
         }
         throw PmException('加载失败（HTTP ${response.statusCode}），已保留登录');
       }
       if (response.statusCode == 401 ||
-          location.contains('/login') ||
           isWebsiteLoginRedirect(
             response.statusCode,
             response.headers.value('location'),
+            requestUri: response.requestOptions.uri,
           ) ||
-          _parser.looksLikeLoginPage(html)) {
+          pageHtml.looksLikeLoginPage) {
         _reportFailure(WebsiteAccessStatus.expired, session);
         throw const PmAuthException();
       }
-      if (response.statusCode != null && response.statusCode! >= 400) {
+      final status = response.statusCode ?? 0;
+      if (status >= 300 && status < 400) {
+        final target = _readRedirect(
+          response.requestOptions.uri,
+          response.headers.value('location'),
+        );
+        if (target == null || redirectCount >= 3) {
+          throw const PmException('消息页面跳转无效，已保留当前记录，请稍后重试');
+        }
+        final redirectQuery = {...target.queryParameters};
+        const mailboxPaths = {
+          '/pm',
+          '/pm/',
+          '/pm/inbox.chii',
+          '/pm/outbox.chii',
+        };
+        final page = response.requestOptions.uri.queryParameters['page'];
+        if (mailboxPaths.contains(path) &&
+            mailboxPaths.contains(target.path) &&
+            (int.tryParse(page ?? '') ?? 0) > 1) {
+          redirectQuery.putIfAbsent('page', () => page!);
+        }
+        return _readHtml(
+          target.path,
+          session,
+          query: redirectQuery.isEmpty ? null : redirectQuery,
+          retriedSession: retriedSession,
+          retriedNetwork: retriedNetwork,
+          retriedChallenge: retriedChallenge,
+          redirectCount: redirectCount + 1,
+        );
+      }
+      if (status >= 400) {
         throw PmException('加载失败（HTTP ${response.statusCode}）');
       }
-      return html;
+      return pageHtml;
     } on DioException catch (error) {
       if (!retriedNetwork &&
           const {
@@ -504,18 +563,20 @@ class PmService {
           query,
           retriedSession,
           retriedChallenge,
+          redirectCount,
         );
       }
       throw const PmException('消息连接暂时失败，已保留登录和当前记录，请稍后重试');
     }
   }
 
-  Future<String> _retryRead(
+  Future<PmHtmlPage> _retryRead(
     String path,
     WebsiteSessionSnapshot session,
     Map<String, dynamic>? query,
     bool retriedSession,
     bool retriedChallenge,
+    int redirectCount,
   ) async {
     await _retryDelay(const Duration(milliseconds: 600));
     final current = await _requireSession();
@@ -530,7 +591,23 @@ class PmService {
       retriedSession: retriedSession,
       retriedNetwork: true,
       retriedChallenge: retriedChallenge,
+      redirectCount: redirectCount,
     );
+  }
+
+  Uri? _readRedirect(Uri requestUri, String? location) {
+    if (location == null || location.trim().isEmpty) return null;
+    final target = Uri.tryParse(location);
+    if (target == null) return null;
+    final uri = requestUri.resolveUri(target);
+    if (uri.scheme != 'https' ||
+        uri.host != 'bgm.tv' ||
+        uri.port != 443 ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path != '/pm' && !uri.path.startsWith('/pm/'))) {
+      return null;
+    }
+    return uri;
   }
 
   bool _transientStatus(int? status) =>

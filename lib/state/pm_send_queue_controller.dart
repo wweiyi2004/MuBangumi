@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/diagnostics/background_diagnostics.dart';
 import '../core/network/pm_service.dart';
 import '../core/storage/pm_draft_store.dart';
 import '../core/storage/pm_outbox_repository.dart';
@@ -260,6 +261,18 @@ class PmSendQueueController extends ChangeNotifier {
             reply = detail.form;
             if (reply.msgReceivers.trim() != command.receiver ||
                 reply.related != command.related) {
+              BackgroundDiagnostics.record('pm_reply_target_mismatch', {
+                'receiverMatches':
+                    reply.msgReceivers.trim() == command.receiver,
+                'relatedMatches': reply.related == command.related,
+                'peerMatches': detail.peerUserId == command.receiver,
+                'relatedIsConversation':
+                    reply.related == command.conversationId,
+                'formValid': reply.isValid,
+                'receiverEmpty': reply.msgReceivers.isEmpty,
+                'relatedEmpty': reply.related.isEmpty,
+                'threadCount': detail.threads.length,
+              });
               throw const _TargetChanged('会话目标发生变化，请取消任务并重新打开会话');
             }
             baseline = matchingMessages(detail, command.body);

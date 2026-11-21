@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/network/rss_fetcher.dart';
 import 'package:mubangumi/core/storage/rss_store.dart';
+import 'package:mubangumi/core/storage/sqlite_support.dart';
+import 'package:sqflite/sqflite.dart'
+    show OpenDatabaseOptions, DatabaseException;
 import 'package:mubangumi/models/rss_models.dart';
 import 'package:mubangumi/models/schedule_models.dart';
 import 'package:mubangumi/state/rss_controller.dart';
@@ -63,6 +66,37 @@ void main() {
     ),
     season: SeasonKey.current(),
     matchKeywords: 'Beta',
+  );
+
+  test(
+    'deleting a source rolls back entries and bindings on failure',
+    () async {
+      final db = await sqliteFactory.openDatabase(
+        await store.databaseForBackup(),
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      try {
+        await db.execute(
+          """CREATE TRIGGER fail_delete BEFORE DELETE ON rss_bindings
+        BEGIN SELECT RAISE(ABORT, 'simulated failure'); END""",
+        );
+        await expectLater(
+          store.deleteSource(sourceId),
+          throwsA(isA<DatabaseException>()),
+        );
+        await store.close();
+        expect(await store.listSources(), hasLength(1));
+        expect(await store.listBindings(), hasLength(1));
+        expect(await store.listItems(), hasLength(1));
+        await db.execute('DROP TRIGGER fail_delete');
+        await store.deleteSource(sourceId);
+        expect(await store.listSources(), isEmpty);
+        expect(await store.listBindings(), isEmpty);
+        expect(await store.listItems(), isEmpty);
+      } finally {
+        await db.close();
+      }
+    },
   );
 
   for (final edit in [false, true]) {

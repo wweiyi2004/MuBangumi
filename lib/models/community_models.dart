@@ -201,18 +201,33 @@ class CommunityPost {
     this.htmlBody = '',
     this.isOriginal = false,
     this.isNested = false,
+    this.replyTo,
     this.reactions = const [],
     this.canEdit = false,
     this.createdAt,
+    this.createdAtMinutePrecision = false,
   });
 
   final String id;
+  static String canonicalPostId(String id) =>
+      RegExp(r'^post_(\d+)$').firstMatch(id)?.group(1) ?? id;
+  String get canonicalId => canonicalPostId(id);
   final String author;
   final String body;
   final String userUrl;
   final String avatarUrl;
   final String meta;
   final DateTime? createdAt;
+  final bool createdAtMinutePrecision;
+
+  bool mayHaveBeenCreatedSince(DateTime threshold) {
+    final time = createdAt;
+    if (time == null) return false;
+    return createdAtMinutePrecision
+        ? time.add(const Duration(minutes: 1)).isAfter(threshold)
+        : !time.isBefore(threshold);
+  }
+
   final List<String> images;
   final String rawBody;
 
@@ -220,6 +235,10 @@ class CommunityPost {
   final String htmlBody;
   final bool isOriginal;
   final bool isNested;
+
+  /// Exact reply target: 0 for a top-level reply, null when not supplied.
+  /// HTML nesting alone does not prove which reply was targeted.
+  final int? replyTo;
   final List<CommunityReaction> reactions;
 
   /// Only true when the API provided the original editable source.

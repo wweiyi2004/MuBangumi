@@ -339,7 +339,7 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       'topic',
       widget.topic.kind.name,
       topicId,
-      post?.id ?? 'topic',
+      post?.canonicalId ?? 'topic',
     ]);
     if (registry
         .forScope(_topicKey)
@@ -376,31 +376,16 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       confirmSubmission: (_, content, attemptedAt) async {
         final detail = await _service.loadTopic(widget.topic, refresh: true);
         if (identity != _service.identityRevision) return false;
-        final matches = detail.posts
-            .where(
-              (row) =>
-                  !submission.baselineIds.contains(row.id) &&
-                  _usernameFromUserUrl(row.userUrl)?.toLowerCase() ==
-                      draftAccount?.toLowerCase() &&
-                  (row.rawBody.isEmpty ? row.body : row.rawBody)
-                          .replaceAll('\r\n', '\n')
-                          .trim() ==
-                      content.replaceAll('\r\n', '\n').trim() &&
-                  row.createdAt != null &&
-                  attemptedAt != null &&
-                  !row.createdAt!.isBefore(
-                    attemptedAt.subtract(const Duration(seconds: 5)),
-                  ),
-            )
-            .toList();
-        return matches.length == 1;
+        // A nested reply without an exact target cannot confirm this attempt.
+        return submission.confirmedReply(
+              posts: detail.posts,
+              username: draftAccount ?? '',
+              content: content,
+              replyTo: replyTo ?? 0,
+            ) !=
+            null;
       },
-      draftKey: communityDraftKey(draftAccount, [
-        'topic',
-        widget.topic.kind.name,
-        topicId,
-        post?.id ?? 'topic',
-      ]),
+      draftKey: key,
       warning: _oldTopicWarning,
       replyContext: post == null ? null : '${post.author}：${post.body}',
       onSubmit: (_, content, token) => _service.replyToTopic(
@@ -705,8 +690,7 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
                                 .replaceAll('\r\n', '\n')
                                 .trim() ==
                             entry.content.replaceAll('\r\n', '\n').trim() &&
-                        post.createdAt != null &&
-                        !post.createdAt!.isBefore(
+                        post.mayHaveBeenCreatedSince(
                           entry.attemptedAt.subtract(
                             const Duration(seconds: 1),
                           ),
@@ -830,7 +814,7 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
                     return;
                   }
                   final original = detail.posts
-                      .where((row) => row.id == target)
+                      .where((row) => row.canonicalId == target)
                       .firstOrNull;
                   if (original != null) {
                     unawaited(_reply(post: original));
