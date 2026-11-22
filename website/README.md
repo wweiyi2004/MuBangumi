@@ -8,7 +8,7 @@
 
 ## 本地运行
 
-使用 `.node-version` 指定的 Node.js 22.23.2，与 CI 一致。主工程不再安装未使用的 Drizzle/D1 示例依赖；原模板保留在 `docs/archive/WEBSITE_D1_SCAFFOLD.md`。
+使用 `.node-version` 指定的 Node.js 22.23.2，与 CI 一致。主工程不再安装未使用的 Drizzle/D1 示例依赖（早期模板保存在 Git 历史中）。
 
 ```powershell
 cd website

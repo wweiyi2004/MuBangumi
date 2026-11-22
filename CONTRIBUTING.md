@@ -23,6 +23,6 @@ Python 输入依赖位于 `requirements.in`，完整带哈希锁文件为对应 
 
 每个改动保持单一行为目标，并给出正常、失败与恢复的验证证据。认证写操作通过 `CommunityWriteClient` 的账号保护执行；私信等追加写入不能在结果未知时自动重发。新增持久状态需要账号归属、迁移与中断恢复用例。保留 `tool/verify_architecture.py` 的层级与依赖约束。
 
-发布从已提交、内容可追溯的源码进行。`build_release.ps1` 为普通包和 Shorebird 输出 provenance.json；真实上传要求匹配源码的完整验证与人工设备验收。`-AllowDirty` 仅用于本地普通构建，不能绕过 Shorebird 上传的干净源码要求。详见 [设备验收](docs/qa/ANDROID_RELEASE_CHECKLIST.md)。
+发布从已提交、内容可追溯的源码进行。`build_release.ps1` 为普通包和 Shorebird 输出 provenance.json；真实上传要求匹配源码的完整验证与人工设备验收。`-AllowDirty` 仅用于本地普通构建，不能绕过 Shorebird 上传的干净源码要求。详见 [发布与验收指南](docs/RELEASE_GUIDE.md)。
 
 不要提交配置凭据、运行数据库、浏览器用户目录、模型/用户数据集、构建目录或调试符号。不要把 UI 试用或构建成功写成真实账号验证通过。

@@ -76,4 +76,4 @@ dart run tool/load_check.dart 120 --delta
 node test/room_protocol_test.cjs
 ```
 
-`load_check.dart` 使用临时数据库和回环地址，可传入秒数；默认两分钟。短时本机压测不代表真实 Wi-Fi、热点设备上限或 Android 锁屏保活结果。完整验证记录见仓库 `docs/qa/banjian-implementation/README.md`。
+`load_check.dart` 使用临时数据库和回环地址，可传入秒数；默认两分钟。短时本机压测不代表真实 Wi-Fi、热点设备上限或 Android 锁屏保活结果。使用方式与验证边界见仓库 [docs/BANJIAN.md](../../docs/BANJIAN.md)。
