@@ -1765,6 +1765,47 @@ void main() {
   );
 
   test(
+    'queued manual retry from previous account does not unblock next account',
+    () async {
+      final api = _SwitchingControlledApi();
+      final syncStore = _MemorySyncStore();
+      await syncStore.enqueue(
+        username: 'second',
+        kind: BangumiMutationKind.episode,
+        mutationKey: 'episode:99',
+        payload: {'subject_id': _testSubject.id, 'episode_id': 99, 'type': 2},
+      );
+      final seeded = (await syncStore.pendingFor(
+        'second',
+        includeBlocked: true,
+      )).single;
+      expect(
+        await syncStore.markFailure(seeded, 'HTTP 400', blocked: true),
+        isTrue,
+      );
+
+      final controller = await undoController(api: api, queue: syncStore);
+      await controller.changeCollection(_testSubject, CollectionType.wish);
+      await api.firstUploadStarted.future;
+
+      final staleManualRetry = controller.syncPendingChanges(
+        retryBlocked: true,
+      );
+      await controller.signOut();
+      api.secondAccount = true;
+      expect(await controller.signIn('new-token'), isTrue);
+
+      api.releaseFirstUpload.complete();
+      await staleManualRetry;
+
+      expect(controller.state.user!.username, 'second');
+      expect(controller.state.blockedSyncCount, 1);
+      expect(await syncStore.blockedFor('second'), hasLength(1));
+      expect(api.replayed, hasLength(1));
+    },
+  );
+
+  test(
     'a completed authorization survives a transient account-check failure',
     () async {
       final store = _MemoryTokenStore(config: null)

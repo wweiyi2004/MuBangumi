@@ -73,11 +73,25 @@ export async function handleFeedback(
 
   let payload: unknown;
   try {
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
-      return json({ error: "反馈内容过大" }, 413);
+    if (!request.body) return json({ error: "请求格式无效" }, 400);
+    const reader = request.body.getReader();
+    const bytes = new Uint8Array(MAX_BODY_BYTES);
+    let length = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength > MAX_BODY_BYTES - length) {
+          void reader.cancel().catch(() => {});
+          return json({ error: "反馈内容过大" }, 413);
+        }
+        bytes.set(value, length);
+        length += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
     }
-    payload = JSON.parse(body);
+    payload = JSON.parse(new TextDecoder().decode(bytes.subarray(0, length)));
   } catch {
     return json({ error: "请求格式无效" }, 400);
   }

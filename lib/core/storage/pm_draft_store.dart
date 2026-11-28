@@ -276,7 +276,9 @@ class PmDraftStore
       final rows = await txn.rawQuery(
         '''SELECT q.* FROM pm_send_queue q
       WHERE q.owner_id = ? AND q.status = 'queued' AND NOT EXISTS
-      (SELECT 1 FROM pm_send_queue p WHERE p.owner_id = q.owner_id AND p.target_key = q.target_key
+      (SELECT 1 FROM pm_send_queue p WHERE p.owner_id = q.owner_id
+        AND (p.target_key = q.target_key OR
+          (p.status = 'uncertain' AND p.target_key GLOB '*[^0-9]*'))
         AND p.sequence < q.sequence AND p.status NOT IN ('sent', 'cancelled'))
       ORDER BY q.sequence ASC LIMIT 1''',
         [ownerId],

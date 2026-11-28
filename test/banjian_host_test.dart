@@ -39,6 +39,24 @@ class DelayedStateResponse extends RoomApi {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
+  test('stop during startup cancels the host before it binds', () async {
+    final directory = Completer<Directory>();
+    final host = RoomHost(
+      directory: () => directory.future,
+      port: 0,
+      autoCacheCovers: false,
+      commandStorage: MemoryParticipation(),
+    );
+    addTearDown(host.dispose);
+    final started = host.start();
+    await host.stop();
+    final temp = await Directory.systemTemp.createTemp('banjian-cancel-start-');
+    addTearDown(() => temp.delete(recursive: true));
+    directory.complete(temp);
+    await started;
+    expect(host.running, isFalse);
+    expect(host.api, isNull);
+  });
   test(
     'host follows a new browser-created activity instead of sharing the ended room',
     () async {

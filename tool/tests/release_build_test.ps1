@@ -78,6 +78,9 @@ function flutter {
         'windows' {
             Write-FixtureFile 'build\windows\x64\runner\Release\mubangumi.exe'
             Write-FixtureFile 'build\windows\x64\runner\Release\data\app.so'
+            Write-FixtureFile 'build\windows\x64\runner\Release\flutter_windows.dll'
+            Write-FixtureFile 'build\windows\x64\runner\Release\data\icudtl.dat'
+            Write-FixtureFile 'build\windows\x64\runner\Release\data\flutter_assets\shorebird.yaml'
         }
         'appbundle' { Write-FixtureFile 'build\app\outputs\bundle\release\app-release.aab' }
     }

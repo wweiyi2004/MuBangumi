@@ -19,6 +19,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_package_safety.ps1')
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$provenancePython = Get-MuPython release_mirror
 $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $ProvenanceManifest = [IO.Path]::GetFullPath($ProvenanceManifest)
 $provenance = Get-Content -LiteralPath $ProvenanceManifest -Raw | ConvertFrom-Json
@@ -98,19 +100,16 @@ $pendingArchive = $archivePath + '.' + [guid]::NewGuid().ToString('N') + '.parti
 try {
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingPath, $pendingArchive)
     Assert-WindowsPackageArchive $pendingArchive
-    [IO.File]::Move($pendingArchive, $archivePath)
+    & $provenancePython (Join-Path $PSScriptRoot 'release_provenance.py') record-windows-package `
+        --root $repositoryRoot --manifest $ProvenanceManifest --pending $pendingArchive `
+        --archive $archivePath --crt $VisualCppRuntimePath
+    if ($LASTEXITCODE) { throw 'Archive does not match its verified Windows build.' }
 } finally {
     if (Test-Path -LiteralPath $pendingArchive) {
         Remove-Item -LiteralPath $pendingArchive -Force
     }
 }
 Write-Host "Packaged runtime files: $archivePath"
-$finishArguments = @((Join-Path $PSScriptRoot 'release_provenance.py'),'finish','--root',$repositoryRoot,'--manifest',$ProvenanceManifest)
-foreach ($record in $provenance.artifacts) { $finishArguments += @('--artifact',(Join-Path $repositoryRoot $record.path)) }
-$finishArguments += @('--artifact',$archivePath)
-foreach ($record in $provenance.symbols) { $finishArguments += @('--symbol',(Join-Path $repositoryRoot $record.path)) }
-& python @finishArguments
-if ($LASTEXITCODE) { throw 'ZIP created but provenance validation failed; do not publish this package.' }
 if (-not $KeepStaging) {
     try {
         $stagingRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot '.dart_tool')).TrimEnd('\', '/')

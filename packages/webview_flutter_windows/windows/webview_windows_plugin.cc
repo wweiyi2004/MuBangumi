@@ -294,6 +294,12 @@ void WebviewWindowsPlugin::CreateWebviewInstance(
             messenger_, textures_, platform_->graphics_context(),
             std::move(webview));
         auto texture_id = bridge->texture_id();
+        if (texture_id < 0) {
+          bridge.reset();
+          if (instances_.empty() && pending_creations_ == 0) webview_host_ = nullptr;
+          return shared_result->Error(kErrorCodeWebviewCreationFailed,
+                                      "Cannot initialize the capture texture.");
+        }
         instances_[texture_id] = std::move(bridge);
 
         auto response = flutter::EncodableValue(flutter::EncodableMap{

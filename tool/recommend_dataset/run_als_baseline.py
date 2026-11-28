@@ -122,6 +122,13 @@ def _metadata_catalog(items: pd.DataFrame, window_end: date) -> set[int]:
     return result
 
 
+def window_id_maps(items: pd.DataFrame, history: pd.DataFrame, window_end: date, view: str) -> IdMaps:
+    # Core membership requires support in training. Other views include all
+    # available catalog items, even those with no interaction-derived factor.
+    catalog = () if view == "core" else _metadata_catalog(items, window_end)
+    return IdMaps.from_interactions(history, catalog_ids=catalog)
+
+
 def candidate_catalogs(
     items: pd.DataFrame,
     history: pd.DataFrame,
@@ -364,7 +371,6 @@ def main() -> int:
     if master.empty:
         raise SystemExit(f"ALS view {args.view!r} is empty: {cfg.export_dir}")
 
-    maps = IdMaps.from_interactions(master)
     train = master[master["split"] == "train"].copy()
     validation = master[master["split"] == "validation"].copy()
     test = master[master["split"] == "test"].copy()
@@ -377,6 +383,7 @@ def main() -> int:
     test_start = validation_end
     test_end = windows["test_end"].date()
     air_dates = _air_dates(items)
+    maps = window_id_maps(items, train, validation_end, args.view)
     validation_catalogs = candidate_catalogs(items, train, maps, validation_end)
     if args.view != "all":
         negative_scales = [0.0]
@@ -482,6 +489,7 @@ def main() -> int:
         "refitting train+validation",
         flush=True,
     )
+    maps = window_id_maps(items, final_history, test_end, args.view)
     final_model, final_confidence, elapsed = _train_variant(
         final_history,
         maps,

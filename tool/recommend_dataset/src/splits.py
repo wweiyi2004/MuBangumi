@@ -44,6 +44,7 @@ REASON_NAIVE_DATETIME = "naive_datetime"
 REASON_PARSE_ERROR = "parse_error"
 REASON_AFTER_TEST_WINDOW = "after_test_window"
 REASON_BEFORE_AIR_DATE = "before_air_date"
+REASON_BEFORE_VALIDATION = "between_training_and_validation"
 
 
 def quarter_key_of(day: dt.date) -> str:
@@ -84,6 +85,8 @@ def split_for_date(air_date_text: Optional[str], train_end: dt.date) -> Optional
     if day <= train_end:
         return SPLIT_TRAIN
     validation_key = next_quarter(quarter_key_of(train_end))
+    if day < quarter_start(validation_key):
+        return None
     if day <= quarter_end(validation_key):
         return SPLIT_VALIDATION
     test_key = next_quarter(validation_key)
@@ -173,6 +176,8 @@ def interaction_split(
 
     if parsed <= windows["train_end"]:
         return SPLIT_TRAIN, REASON_OK
+    if parsed < windows["validation_start"]:
+        return SPLIT_UNASSIGNED, REASON_BEFORE_VALIDATION
     if parsed <= windows["validation_end"]:
         return SPLIT_VALIDATION, REASON_OK
     if parsed <= windows["test_end"]:

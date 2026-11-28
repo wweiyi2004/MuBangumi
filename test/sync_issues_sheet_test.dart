@@ -125,7 +125,117 @@ void main() {
     expect(controller.discardCalls, 1);
     expect(find.text('当前没有需要处理的同步问题'), findsOneWidget);
   });
+
+  testWidgets(
+    'retryAll reports read failure instead of success when reload throws',
+    (tester) async {
+      final issue = _episodeIssue();
+      final controller = _SyncIssuesController([issue]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sessionProvider.overrideWith((ref) => controller)],
+          child: const AppRouteScope(
+            resolve: AppRouter.resolve,
+            child: MaterialApp(home: Scaffold(body: SyncIssuesSheet())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      controller.nextLoadError = Exception('database is locked');
+      await tester.tap(find.text('全部重试'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('失败记录已重新提交同步'), findsNothing);
+      expect(find.text('读取同步问题失败：database is locked'), findsWidgets);
+      expect(find.text('重试读取'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '全部重试'))
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'single retry reports read failure instead of success when reload throws',
+    (tester) async {
+      final issue = _episodeIssue();
+      final controller = _SyncIssuesController([issue]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sessionProvider.overrideWith((ref) => controller)],
+          child: const AppRouteScope(
+            resolve: AppRouter.resolve,
+            child: MaterialApp(home: Scaffold(body: SyncIssuesSheet())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      controller.nextLoadError = Exception('disk I/O error');
+      await tester.tap(find.widgetWithText(FilledButton, '重试'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('已重新提交这条修改'), findsNothing);
+      expect(find.text('读取同步问题失败：disk I/O error'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'retryAll clears busy state and reports error when syncPendingChanges throws',
+    (tester) async {
+      final issue = _episodeIssue();
+      final controller = _SyncIssuesController([issue])
+        ..syncPendingError = Exception('sync boom');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sessionProvider.overrideWith((ref) => controller)],
+          child: const AppRouteScope(
+            resolve: AppRouter.resolve,
+            child: MaterialApp(home: Scaffold(body: SyncIssuesSheet())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('全部重试'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('失败记录已重新提交同步'), findsNothing);
+      expect(find.text('重试同步失败：sync boom'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '全部重试'))
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
 }
+
+PendingBangumiMutation _episodeIssue() => PendingBangumiMutation(
+  id: 7,
+  username: 'tester',
+  kind: BangumiMutationKind.episode,
+  mutationKey: 'episode:42',
+  payload: {
+    'subject_id': _subject.id,
+    'subject': _subject.toJson(),
+    'episode_id': 42,
+    'type': 2,
+  },
+  createdAt: DateTime(2026, 8, 23, 20),
+  updatedAt: DateTime(2026, 8, 23, 21, 10),
+  revision: 3,
+  attempts: 2,
+  blocked: true,
+  lastError: '服务器拒绝了章节状态',
+);
 
 const _subject = Subject(
   id: 8,
@@ -157,6 +267,8 @@ class _SyncIssuesController extends SessionController {
 
   final List<PendingBangumiMutation> issues;
   int discardCalls = 0;
+  Object? nextLoadError;
+  Object? syncPendingError;
   void switchAccount() => state = const SessionState(
     phase: SessionPhase.signedIn,
     user: BangumiUser(
@@ -168,8 +280,14 @@ class _SyncIssuesController extends SessionController {
   );
 
   @override
-  Future<List<PendingBangumiMutation>> blockedSyncMutations() async =>
-      List.unmodifiable(issues);
+  Future<List<PendingBangumiMutation>> blockedSyncMutations() async {
+    final error = nextLoadError;
+    if (error != null) {
+      nextLoadError = null;
+      throw error;
+    }
+    return List.unmodifiable(issues);
+  }
 
   @override
   Future<String?> retryBlockedMutation(PendingBangumiMutation mutation) async {
@@ -192,6 +310,11 @@ class _SyncIssuesController extends SessionController {
 
   @override
   Future<void> syncPendingChanges({bool retryBlocked = false}) async {
+    final error = syncPendingError;
+    if (error != null) {
+      syncPendingError = null;
+      throw error;
+    }
     issues.clear();
     _updateCounts();
   }

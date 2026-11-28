@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.view.View
+import java.util.Calendar
+import org.json.JSONObject
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
@@ -21,6 +23,17 @@ class TodayScheduleWidgetProvider : HomeWidgetProvider() {
       appWidgetIds: IntArray,
       widgetData: SharedPreferences,
   ) {
+    val snapshot = widgetData.getString("schedule_by_day_v1", null)?.let {
+      runCatching { JSONObject(it) }.getOrNull()
+    }
+    val now = Calendar.getInstance()
+    val season = "${now.get(Calendar.YEAR)}-Q${now.get(Calendar.MONTH) / 3}"
+    val day = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+    val schedule = snapshot?.optJSONObject("seasons")?.optJSONObject(season)?.optJSONObject(day.toString())
+    val count = schedule?.optInt("count") ?: 0
+    val unread = snapshot?.optInt("unread") ?: 0
+    val titles = schedule?.optJSONArray("lines")
+    val lines = List(4) { titles?.optString(it).orEmpty() }
     appWidgetIds.forEach { widgetId ->
       val views =
           RemoteViews(context.packageName, R.layout.today_schedule_widget).apply {
@@ -32,11 +45,13 @@ class TodayScheduleWidgetProvider : HomeWidgetProvider() {
                 )
             setOnClickPendingIntent(R.id.widget_root, openIntent)
 
-            val title = widgetData.getString(KEY_TITLE, null) ?: "今日新番"
-            val summary = widgetData.getString(KEY_SUMMARY, null) ?: "打开 App 同步课表"
-            val unread = widgetData.getInt(KEY_UNREAD, 0)
-            val empty = widgetData.getString(KEY_EMPTY, null) ?: "今天还没有安排"
-
+            val title = "今日新番 · 周${"一二三四五六日"[day - 1]}"
+            val summary = when {
+              snapshot == null -> "打开 App 同步课表"
+              count > 0 -> "今天 ${count} 部" + if (unread > 0) " · 未读 $unread" else ""
+              unread > 0 -> "未读更新 $unread · 今天无排期"
+              else -> "今天课表还是空的"
+            }
             setTextViewText(R.id.widget_title, title)
             setTextViewText(R.id.widget_summary, summary)
 
@@ -50,13 +65,6 @@ class TodayScheduleWidgetProvider : HomeWidgetProvider() {
               setViewVisibility(R.id.widget_badge, View.GONE)
             }
 
-            val lines =
-                listOf(
-                    widgetData.getString(KEY_LINE1, null),
-                    widgetData.getString(KEY_LINE2, null),
-                    widgetData.getString(KEY_LINE3, null),
-                    widgetData.getString(KEY_LINE4, null),
-                )
             val lineViews =
                 listOf(
                     R.id.widget_line1,
@@ -67,7 +75,7 @@ class TodayScheduleWidgetProvider : HomeWidgetProvider() {
             val hasAny = lines.any { !it.isNullOrBlank() }
             if (!hasAny) {
               setViewVisibility(R.id.widget_empty, View.VISIBLE)
-              setTextViewText(R.id.widget_empty, empty)
+              setTextViewText(R.id.widget_empty, "今天还没有安排")
               lineViews.forEach { setViewVisibility(it, View.GONE) }
             } else {
               setViewVisibility(R.id.widget_empty, View.GONE)
@@ -84,16 +92,5 @@ class TodayScheduleWidgetProvider : HomeWidgetProvider() {
           }
       appWidgetManager.updateAppWidget(widgetId, views)
     }
-  }
-
-  companion object {
-    const val KEY_TITLE = "today_title"
-    const val KEY_SUMMARY = "today_summary"
-    const val KEY_UNREAD = "today_unread"
-    const val KEY_EMPTY = "today_empty"
-    const val KEY_LINE1 = "today_line1"
-    const val KEY_LINE2 = "today_line2"
-    const val KEY_LINE3 = "today_line3"
-    const val KEY_LINE4 = "today_line4"
   }
 }

@@ -22,12 +22,12 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from baseline.als_model import IdMaps
 from run_als_baseline import (
     _air_dates,
     _positive,
     _train_variant,
     candidate_catalogs,
+    window_id_maps,
     evaluate_group,
     select_model_view,
     selection_metric_key,
@@ -52,6 +52,10 @@ def build_fold(
     cfg: Any,
     view: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, int]]:
+    fold_end = splits.split_windows(cutoff)["validation_end"]
+    test_start = splits.split_windows(cfg.splits.train_end_date)["test_start"]
+    if fold_end >= test_start:
+        raise ValueError(f"fold ending {fold_end.date()} overlaps held-out test window")
     assigned = master.copy()
     assigned["cv_split"] = [
         splits.interaction_split(
@@ -64,6 +68,8 @@ def build_fold(
         for row in assigned.itertuples(index=False)
     ]
     fold = assigned[assigned["cv_split"].isin(("train", "validation"))].copy()
+    if "split" in fold and (fold["split"] == "test").any():
+        raise ValueError("held-out test interactions in cross-validation fold")
     fold = cap_train_history(
         fold,
         cfg.interactions.max_train_interactions_per_user,
@@ -245,9 +251,8 @@ def main() -> int:
                     **view_stats,
                 })
                 continue
-            maps = IdMaps.from_interactions(
-                pd.concat([train, validation], ignore_index=True)
-            )
+            validation_end = splits.split_windows(cutoff)["validation_end"].date()
+            maps = window_id_maps(items, train, validation_end, args.view)
             model, confidence, elapsed = _train_variant(
                 train,
                 maps,
@@ -257,9 +262,6 @@ def main() -> int:
                 half_life,
                 cutoff,
             )
-            validation_end = splits.split_windows(cutoff)[
-                "validation_end"
-            ].date()
             catalogs = candidate_catalogs(items, train, maps, validation_end)
             primary = evaluate_group(
                 _positive(validation),

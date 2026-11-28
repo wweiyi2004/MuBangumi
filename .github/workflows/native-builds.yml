@@ -2,9 +2,9 @@ name: Native build checks
 on:
   push:
     branches: [main]
-    paths: ['lib/**', 'packages/banjian_server/**', 'android/**', 'ios/**', 'windows/**', 'pubspec.*', '.fvmrc', 'tool/toolchain.json', '.github/workflows/native-builds.yml']
+    paths: ['lib/**', 'packages/banjian_server/**', 'packages/webview_flutter_windows/**', 'android/**', 'ios/**', 'windows/**', 'pubspec.*', '.fvmrc', 'tool/toolchain.json', '.github/workflows/native-builds.yml']
   pull_request:
-    paths: ['lib/**', 'packages/banjian_server/**', 'android/**', 'ios/**', 'windows/**', 'pubspec.*', '.fvmrc', 'tool/toolchain.json', '.github/workflows/native-builds.yml']
+    paths: ['lib/**', 'packages/banjian_server/**', 'packages/webview_flutter_windows/**', 'android/**', 'ios/**', 'windows/**', 'pubspec.*', '.fvmrc', 'tool/toolchain.json', '.github/workflows/native-builds.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,3 +44,12 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Compile without signing credentials
         run: ${{ matrix.command }}
+      - name: Configure WebView native tests
+        if: matrix.platform == 'windows'
+        run: cmake -S packages/webview_flutter_windows/windows/test -B build/webview-tests -A x64
+      - name: Build WebView native tests
+        if: matrix.platform == 'windows'
+        run: cmake --build build/webview-tests --config Release
+      - name: Run WebView native tests
+        if: matrix.platform == 'windows'
+        run: ctest --test-dir build/webview-tests -C Release --output-on-failure

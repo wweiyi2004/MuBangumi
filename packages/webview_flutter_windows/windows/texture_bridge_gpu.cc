@@ -22,6 +22,7 @@ void TextureBridgeGpu::ProcessFrame(
   const auto height = desc.Height;
 
   EnsureSurface(width, height);
+  if (!surface_) return;
 
   auto device_context = graphics_context_->d3d_device_context();
 
@@ -52,10 +53,13 @@ void TextureBridgeGpu::EnsureSurface(uint32_t width, uint32_t height) {
       return;
     }
 
-    HANDLE shared_handle;
+    HANDLE shared_handle = nullptr;
     surface_.try_as(dxgi_surface_);
-    assert(dxgi_surface_);
-    dxgi_surface_->GetSharedHandle(&shared_handle);
+    if (!dxgi_surface_ || FAILED(dxgi_surface_->GetSharedHandle(&shared_handle)) ||
+        !shared_handle) {
+      surface_ = nullptr;
+      return;
+    }
 
     surface_descriptor_.handle = shared_handle;
     surface_descriptor_.width = surface_descriptor_.visible_width = width;
@@ -82,11 +86,9 @@ TextureBridgeGpu::GetSurfaceDescriptor(size_t width, size_t height) {
     ProcessFrame(last_frame_);
   }
 
-  if (surface_) {
-    // Gets released in the SurfaceDescriptor's release callback.
-    surface_->AddRef();
-  }
-
+  if (!surface_) return nullptr;
+  // Gets released in the SurfaceDescriptor's release callback.
+  surface_->AddRef();
   return &surface_descriptor_;
 }
 

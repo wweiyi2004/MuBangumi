@@ -4,6 +4,8 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
+import zipfile
 from pathlib import Path
 import re
 import subprocess
@@ -138,8 +140,71 @@ def artifact_record(root: Path, file: Path) -> dict:
     if not full.is_file() or full.stat().st_size <= 0: raise ValueError('Artifact missing or empty')
     return {'path': relative.as_posix(), 'bytes': full.stat().st_size, 'sha256': digest(full)}
 
+def windows_runtime(directory: Path) -> dict[str, str]:
+    # Mirror the packager's runtime layout without walking adjacent WebView profiles.
+    assets = directory / 'data/flutter_assets'
+    files = [directory / 'mubangumi.exe', directory / 'data/app.so', directory / 'data/icudtl.dat',
+             *directory.glob('*.dll'), *(p for p in assets.rglob('*') if p.is_file())]
+    if not (assets / 'shorebird.yaml').is_file() or not (directory / 'flutter_windows.dll').is_file():
+        raise ValueError('Incomplete Windows runtime')
+    return {file.relative_to(directory).as_posix(): digest(file) for file in sorted(files)}
+
+
+def record_windows_package(root: Path, manifest: Path, pending: Path, archive: Path, crt: Path):
+    data = read_json(manifest)
+    if (data.get('target') != 'windows' or data.get('status') not in ('built', 'receipt-recorded')
+            or data['source']['dirty'] or not data.get('verification')):
+        raise ValueError('Packaging requires verified Windows build provenance')
+    runtime = data.get('windowsRuntime')
+    if not runtime:
+        raise ValueError('This build lacks a Windows runtime manifest; rebuild before packaging')
+    if identity(root) != data['source']:
+        raise ValueError('Source differs from the verified Windows build')
+    relative = archive.resolve().relative_to(root.resolve())
+    version, number = data['version'].split('+')
+    if relative.parts[0] not in ('build', 'dist') or archive.name != f'MuBangumi-{version}-build{number}-windows-x64.zip':
+        raise ValueError('Unexpected Windows package output path')
+    if any(Path(row['path']).name == archive.name for row in data['artifacts']):
+        raise ValueError('This Windows package has already been recorded')
+    expected = dict(runtime)
+    native = runtime.get('data/flutter_assets/NativeAssetsManifest.json')
+    if native is not None:
+        expected['native_assets.json'] = native
+    for file in crt.glob('*.dll'):
+        checksum = digest(file)
+        if expected.setdefault(file.name, checksum) != checksum:
+            raise ValueError(f'CRT file conflicts with verified runtime: {file.name}')
+    with zipfile.ZipFile(pending) as bundle:
+        entries = [info for info in bundle.infolist() if not info.is_dir()]
+        if len(entries) != len(expected) or {e.filename for e in entries} != expected.keys():
+            raise ValueError('Archive contents differ from the verified Windows runtime')
+        for entry in entries:
+            with bundle.open(entry) as source:
+                h = hashlib.sha256()
+                for chunk in iter(lambda: source.read(1024 * 1024), b''):
+                    h.update(chunk)
+            if h.hexdigest() != expected[entry.filename]:
+                raise ValueError(f'Archive differs from built runtime: {entry.filename}')
+    record = {'path': relative.as_posix(), 'sha256': digest(pending), 'bytes': pending.stat().st_size}
+    # Both files are siblings. On Windows rename is atomic and refuses an existing target.
+    if os.name == 'nt':
+        pending.rename(archive)
+    else:
+        os.link(pending, archive)
+    try:
+        data['artifacts'].append(record)
+        write_json(manifest, data)
+    except OSError:
+        archive.unlink()
+        raise
+
+
 def finish(root: Path, manifest: Path, artifacts: list[Path], symbols: list[Path], *, failed=False):
     data = read_json(manifest)
+    if data['status'] != 'building':
+        if failed and data['status'] in ('failed', 'source-changed'):
+            return
+        raise ValueError('Build provenance has already been finalized')
     if failed:
         if data['status'] != 'source-changed': data['status'] = 'failed'
     elif identity(root)['fingerprint'] != data['source']['fingerprint']:
@@ -149,6 +214,14 @@ def finish(root: Path, manifest: Path, artifacts: list[Path], symbols: list[Path
     else:
         data['artifacts'] = [artifact_record(root, p) for p in artifacts]
         data['symbols'] = [artifact_record(root, p) for p in symbols]
+        if data['target'] == 'windows' and data['kind'] in ('build', 'shorebird-release'):
+            directory = root / 'build/windows/x64/runner/Release'
+            runtime = windows_runtime(directory)
+            for item in data['artifacts']:
+                name = (root / item['path']).relative_to(directory).as_posix()
+                if runtime.get(name) != item['sha256']:
+                    raise ValueError(f'Windows build output changed during hashing: {name}')
+            data['windowsRuntime'] = runtime
         data['status'] = ('receipt-recorded' if data.get('publication') else 'awaiting-patch-receipt'
             if data['kind'] == 'shorebird-patch' else 'awaiting-release-receipt'
             if data['kind'] == 'shorebird-release' else 'dry-run-passed' if data['kind'] == 'dry-run' else 'built')
@@ -185,7 +258,13 @@ def main():
     release_receipt = sub.add_parser('release-receipt')
     release_receipt.add_argument('--root',type=Path,default=Path.cwd()); release_receipt.add_argument('--manifest',type=Path,required=True)
     release_receipt.add_argument('--release-id',required=True); release_receipt.add_argument('--version',required=True)
+    package = sub.add_parser('record-windows-package')
+    for field in ('root', 'manifest', 'pending', 'archive', 'crt'):
+        package.add_argument('--' + field, type=Path, required=True)
     args = parser.parse_args()
+    if args.action == 'record-windows-package':
+        record_windows_package(args.root, args.manifest, args.pending, args.archive, args.crt)
+        return
     if args.action == 'identity': print(json.dumps(identity(args.root))); return
     if args.action == 'create':
         value=create(args.root,target=args.target,kind=args.kind,sdk_metadata=args.sdk_metadata,version=args.version,

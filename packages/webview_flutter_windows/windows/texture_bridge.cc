@@ -18,7 +18,7 @@ TextureBridge::TextureBridge(GraphicsContext* graphics_context,
     : graphics_context_(graphics_context) {
   capture_item_ =
       graphics_context_->CreateGraphicsCaptureItemFromVisual(visual);
-  assert(capture_item_);
+  if (!capture_item_) return;
 
   capture_item_->add_Closed(
       Microsoft::WRL::Callback<ABI::Windows::Foundation::ITypedEventHandler<
@@ -43,21 +43,20 @@ TextureBridge::~TextureBridge() {
 
 bool TextureBridge::Start() {
   const std::lock_guard<std::mutex> lock(mutex_);
-  if (is_running_ || !capture_item_) {
-    return false;
-  }
+  if (is_running_) return true;
+  if (!capture_item_) return false;
 
   ABI::Windows::Graphics::SizeInt32 size;
-  capture_item_->get_Size(&size);
+  if (FAILED(capture_item_->get_Size(&size))) return false;
 
   frame_pool_ = graphics_context_->CreateCaptureFramePool(
       graphics_context_->device(),
       static_cast<ABI::Windows::Graphics::DirectX::DirectXPixelFormat>(
           kPixelFormat),
       kNumBuffers, size);
-  assert(frame_pool_);
+  if (!frame_pool_) return false;
 
-  frame_pool_->add_FrameArrived(
+  if (FAILED(frame_pool_->add_FrameArrived(
       Microsoft::WRL::Callback<ABI::Windows::Foundation::ITypedEventHandler<
           ABI::Windows::Graphics::Capture::Direct3D11CaptureFramePool*,
           IInspectable*>>(
@@ -68,11 +67,14 @@ bool TextureBridge::Start() {
             return S_OK;
           })
           .Get(),
-      &on_frame_arrived_token_);
+      &on_frame_arrived_token_))) {
+    frame_pool_ = nullptr;
+    return false;
+  }
 
   if (FAILED(frame_pool_->CreateCaptureSession(capture_item_.get(),
                                                capture_session_.put()))) {
-    std::cerr << "Creating capture session failed." << std::endl;
+    StopInternal();
     return false;
   }
 
@@ -81,6 +83,7 @@ bool TextureBridge::Start() {
     return true;
   }
 
+  StopInternal();
   return false;
 }
 
@@ -90,15 +93,16 @@ void TextureBridge::Stop() {
 }
 
 void TextureBridge::StopInternal() {
-  if (is_running_) {
-    is_running_ = false;
-    frame_pool_->remove_FrameArrived(on_frame_arrived_token_);
-    auto closable =
-        capture_session_.try_as<ABI::Windows::Foundation::IClosable>();
-    assert(closable);
-    closable->Close();
+  is_running_ = false;
+  if (frame_pool_) frame_pool_->remove_FrameArrived(on_frame_arrived_token_);
+  if (capture_session_) {
+    if (auto closable = capture_session_.try_as<ABI::Windows::Foundation::IClosable>()) {
+      closable->Close();
+    }
     capture_session_ = nullptr;
   }
+  frame_pool_ = nullptr;
+  last_frame_ = nullptr;
 }
 
 void TextureBridge::OnFrameArrived() {

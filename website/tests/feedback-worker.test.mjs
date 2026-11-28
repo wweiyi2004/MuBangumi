@@ -133,3 +133,16 @@ test("missing server configuration and transport failures do not report success"
   });
   assert.equal(failed.status, 502);
 });
+
+test("stops reading a streamed body when its byte budget is reached", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(9 * 1024)); },
+    cancel() { cancelled = true; },
+  });
+  const response = await handleFeedback(new Request("https://worker.example/api/feedback", {
+    method: "POST", headers: {"content-type": "application/json"}, body, duplex: "half",
+  }), env, () => assert.fail("invalid feedback reached delivery"));
+  assert.equal(response.status, 413);
+  assert.equal(cancelled, true);
+});

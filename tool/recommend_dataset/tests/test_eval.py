@@ -361,3 +361,24 @@ def test_train_history_cap_is_recent_and_does_not_cap_validation():
     selected = cap_train_history(frame, 2)
     assert set(selected[selected["split"] == "train"]["subject_id"]) == {2, 3}
     assert set(selected[selected["split"] == "validation"]["subject_id"]) == {4, 5}
+
+
+def test_validation_maps_use_available_catalog_even_without_interactions():
+    from run_als_baseline import window_id_maps
+    items = pd.DataFrame([
+        {"subject_id": 20, "air_date": "2025-01-01"},
+        {"subject_id": 30, "air_date": "2026-07-01"},
+    ])
+    train = pd.DataFrame([{"anon_user_id": "alice", "subject_id": 10}])
+    maps = window_id_maps(items, train, dt.date(2026, 3, 31), "all")
+    assert list(maps.subject_ids) == [10, 20]
+    assert list(maps.user_ids) == ["alice"]
+
+
+def test_cv_rejects_cutoff_that_consumes_final_test_window():
+    from run_als_cv import build_fold
+    from src.config import DatasetConfig
+
+    cfg = DatasetConfig(splits={"train_end_date": "2025-12-31"})
+    with pytest.raises(ValueError, match="held-out test"):
+        build_fold(pd.DataFrame(), {}, dt.date(2026, 3, 31), cfg, "all")

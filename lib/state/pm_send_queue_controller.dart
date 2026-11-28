@@ -201,6 +201,7 @@ class PmSendQueueController extends ChangeNotifier {
   Future<void> _run() async {
     if (_working || _disposed) return;
     _working = true;
+    final unresolved = <(int, String)>{};
     try {
       await _ready;
       while (!_disposed) {
@@ -217,11 +218,30 @@ class PmSendQueueController extends ChangeNotifier {
         if (bindings is PmRecipientBindings) {
           for (final old in await repository!.outboxFor(user.id)) {
             if (old.finished || int.tryParse(old.targetKey) != null) continue;
-            final resolve = resolveRecipient;
-            if (resolve == null) throw const PmException('请联网核对旧发送任务的收件人');
-            final id = await resolve(old.receiver);
+            final key = (epoch, old.targetKey);
+            if (unresolved.contains(key)) continue;
+            int? id;
+            try {
+              id = await resolveRecipient?.call(old.receiver);
+            } catch (_) {
+              // Retry identity lookup on a later wake.
+            }
             if (_disposed || epoch != _epoch || currentUser()?.id != user.id) {
               return;
+            }
+            if (id == null || id <= 0) {
+              unresolved.add(key);
+              if (old.status == PmSendStatus.uncertain) {
+                await repository!.changeCommand(
+                  user.id,
+                  old.id,
+                  attempt: old.attempt,
+                  from: {PmSendStatus.uncertain},
+                  to: PmSendStatus.uncertain,
+                  error: '旧收件人身份未核实，请先核对发送结果或取消任务',
+                );
+              }
+              continue;
             }
             await (bindings as PmRecipientBindings).bindRecipient(
               user.id,
@@ -243,10 +263,15 @@ class PmSendQueueController extends ChangeNotifier {
           PmComposeParams? compose;
           var baseline = -1;
           if (command.compose) {
-            var receiver = command.receiver;
+            var receiver = int.tryParse(command.targetKey) != null
+                ? command.targetKey
+                : command.receiver;
             if (int.tryParse(receiver) == null) {
               final resolve = resolveRecipient;
-              if (resolve == null) throw const PmException('无法核对收件人，请重新选择');
+              if (resolve == null ||
+                  unresolved.contains((epoch, command.targetKey))) {
+                throw const PmException('暂时无法核对旧收件人，请重试或重新选择');
+              }
               receiver = '${await resolve(receiver)}';
             }
             if (_disposed || epoch != _epoch || currentUser()?.id != user.id) {

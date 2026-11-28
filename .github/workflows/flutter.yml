@@ -7,6 +7,7 @@ on:
       - "lib/**"
       - "test/**"
       - "packages/banjian_server/**"
+      - "packages/webview_flutter_windows/**"
       - "pubspec.yaml"
       - "pubspec.lock"
       - "analysis_options.yaml"
@@ -39,6 +40,7 @@ on:
       - "lib/**"
       - "test/**"
       - "packages/banjian_server/**"
+      - "packages/webview_flutter_windows/**"
       - "pubspec.yaml"
       - "pubspec.lock"
       - "analysis_options.yaml"
@@ -114,6 +116,10 @@ jobs:
       - name: Install Banjian server dependencies
         working-directory: packages/banjian_server
         run: dart pub get --enforce-lockfile
+
+      - name: Install Windows WebView dependencies
+        working-directory: packages/webview_flutter_windows
+        run: flutter pub get --enforce-lockfile
 
       - name: Analyze
         run: flutter analyze

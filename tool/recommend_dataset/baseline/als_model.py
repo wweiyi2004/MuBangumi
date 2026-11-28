@@ -20,13 +20,15 @@ class IdMaps:
     item_index: dict[int, int]
 
     @classmethod
-    def from_interactions(cls, interactions: pd.DataFrame) -> "IdMaps":
+    def from_interactions(
+        cls, interactions: pd.DataFrame, *, catalog_ids: Iterable[int] = ()
+    ) -> "IdMaps":
         user_ids = np.asarray(
             sorted(str(value) for value in interactions["anon_user_id"].unique()),
             dtype=str,
         )
         subject_ids = np.asarray(
-            sorted(int(value) for value in interactions["subject_id"].unique()),
+            sorted(set(map(int, interactions["subject_id"].unique())).union(catalog_ids)),
             dtype=np.int64,
         )
         return cls(

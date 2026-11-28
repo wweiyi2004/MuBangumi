@@ -15,6 +15,7 @@ import 'package:mubangumi/state/pm_send_queue_controller.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/state/website_session_controller.dart';
 import 'package:mubangumi/screens/pm_page.dart';
+import 'package:mubangumi/core/storage/pm_outbox_repository.dart';
 import 'support/memory_pm_outbox_repository.dart';
 import 'support/pm_fixtures.dart';
 
@@ -58,7 +59,52 @@ Future<void> until(bool Function() condition) async {
   expect(condition(), isTrue);
 }
 
+class _LegacyRepository extends MemoryPmOutboxRepository
+    implements PmRecipientBindings {
+  @override
+  Future<void> bindRecipient(
+    int ownerId,
+    String commandId,
+    int recipientId,
+  ) async {
+    throw StateError('unexpected binding');
+  }
+}
+
 void main() {
+  test(
+    'unresolvable failed legacy recipient allows a known recipient to send',
+    () async {
+      final repo = _LegacyRepository();
+      repo.commands['old'] = PmSendCommand(
+        id: 'old',
+        ownerId: 1,
+        compose: true,
+        receiver: 'old-alias',
+        title: 'test',
+        body: 'old',
+        conversationId: '',
+        threadId: '',
+        related: '',
+        createdAt: DateTime(2026),
+        status: PmSendStatus.failed,
+      );
+      final service = _Service();
+      final queue = PmSendQueueController(
+        repository: repo,
+        service: service,
+        currentUser: () => alice,
+        resolveRecipient: (_) async => throw StateError('unknown user'),
+      );
+      addTearDown(queue.dispose);
+      final pending = await draft(repo, 'new');
+      addTearDown(pending.dispose);
+      await queue.enqueue(pending, receiver: '42', related: 'topic');
+      await until(() => service.delivered.isNotEmpty);
+      expect(service.delivered, ['new']);
+      expect(repo.commands['old']!.status, PmSendStatus.failed);
+    },
+  );
   test(
     'an encoded apostrophe confirms a reply and releases the next task',
     () async {

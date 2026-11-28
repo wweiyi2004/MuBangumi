@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timezone
 
 spec=importlib.util.spec_from_file_location('provenance',Path(__file__).resolve().parents[1]/'release_provenance.py')
@@ -56,9 +57,49 @@ class ProvenanceTests(unittest.TestCase):
         provenance.finish(self.root,self.manifest,[artifact],[])
         data=provenance.read_json(self.manifest);self.assertEqual(data['status'],'built')
         self.assertEqual(data['artifacts'][0]['sha256'],provenance.digest(artifact))
+        artifact.write_bytes(b'different fixture APK')
+        with self.assertRaisesRegex(ValueError, 'already been finalized'):
+            provenance.finish(self.root,self.manifest,[artifact],[])
+        self.assertEqual(provenance.read_json(self.manifest),data)
+        provenance.write_json(self.manifest,self.create())
         (self.root/'source.dart').write_text('changed during build')
         with self.assertRaises(ValueError):provenance.finish(self.root,self.manifest,[artifact],[])
         self.assertEqual(provenance.read_json(self.manifest)['status'],'source-changed')
+    def test_package_refuses_changed_runtime_and_preserves_build_records(self):
+        runtime = self.root / 'build/windows/x64/runner/Release'
+        files = ['mubangumi.exe', 'flutter_windows.dll', 'plugin.dll', 'data/app.so',
+                 'data/icudtl.dat', 'data/flutter_assets/shorebird.yaml']
+        for name in files:
+            path = runtime / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+        crt = self.root / 'config/crt'
+        crt.mkdir()
+        (crt / 'vcruntime140.dll').write_bytes(b'fixture CRT')
+        record = self.create()
+        record.update(target='windows', verification={'sha256': 'fixture'})
+        provenance.write_json(self.manifest, record)
+        provenance.finish(self.root, self.manifest, [runtime / 'mubangumi.exe', runtime / 'data/app.so'], [])
+        before = provenance.read_json(self.manifest)
+        archive = self.root / 'build/MuBangumi-2.3.1-build4029-windows-x64.zip'
+        partial = archive.with_suffix('.partial')
+        for changed in ['data/app.so', 'plugin.dll', 'data/flutter_assets/shorebird.yaml', None]:
+            with zipfile.ZipFile(partial, 'w') as bundle:
+                for name in files:
+                    bundle.writestr(name, b'changed' if name == changed else name.encode())
+                bundle.write(crt / 'vcruntime140.dll', 'vcruntime140.dll')
+            if changed:
+                with self.assertRaisesRegex(ValueError, 'differs'):
+                    provenance.record_windows_package(self.root, self.manifest, partial, archive, crt)
+                self.assertFalse(archive.exists())
+                self.assertEqual(provenance.read_json(self.manifest), before)
+            else:
+                provenance.record_windows_package(self.root, self.manifest, partial, archive, crt)
+        after = provenance.read_json(self.manifest)
+        self.assertEqual(after['artifacts'][:-1], before['artifacts'])
+        self.assertEqual(after['artifacts'][-1]['sha256'], provenance.digest(archive))
+        self.assertEqual(after['windowsRuntime'], before['windowsRuntime'])
+
     def test_credentials_cannot_be_listed_as_artifacts(self):
         secret=self.root/'config/oauth.local.json';secret.write_text('never record credentials')
         with self.assertRaises(ValueError):provenance.artifact_record(self.root,secret)

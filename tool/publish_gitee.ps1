@@ -6,14 +6,8 @@
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$venvDirectory = Join-Path $repositoryRoot '.dart_tool\mirror-venv'
-$mirrorPython = Join-Path $venvDirectory 'Scripts\python.exe'
-if (-not (Test-Path -LiteralPath $mirrorPython -PathType Leaf)) {
-    & python -m venv $venvDirectory
-    if ($LASTEXITCODE -ne 0) { throw '创建发布工具环境失败，请确认 Python 3.10+ 可用。' }
-}
-& $mirrorPython -m pip install -r (Join-Path $PSScriptRoot 'requirements-mirror.txt')
-if ($LASTEXITCODE -ne 0) { throw '安装发布工具依赖失败。' }
+. (Join-Path $PSScriptRoot 'toolchain.ps1')
+$mirrorPython = Get-MuPython release_mirror
 
 $previousToken = $env:GITEE_TOKEN
 $secureToken = $null

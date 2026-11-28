@@ -26,6 +26,7 @@ class HomeWidgetSyncHost extends ConsumerStatefulWidget {
 
 class _HomeWidgetSyncHostState extends ConsumerState<HomeWidgetSyncHost> {
   StreamSubscription<Uri?>? _clickSub;
+  int _syncGeneration = 0;
   var _syncQueued = false;
 
   @override
@@ -42,6 +43,7 @@ class _HomeWidgetSyncHostState extends ConsumerState<HomeWidgetSyncHost> {
       if (initial != null && mounted) {
         widget.onOpenSchedule?.call();
       }
+      if (!mounted) return;
       _clickSub = HomeWidget.widgetClicked.listen((uri) {
         if (uri == null) return;
         widget.onOpenSchedule?.call();
@@ -60,13 +62,22 @@ class _HomeWidgetSyncHostState extends ConsumerState<HomeWidgetSyncHost> {
 
   Future<void> _syncNow() async {
     if (!HomeWidgetBridge.isSupported || !mounted) return;
-    final schedule = ref.read(scheduleProvider).schedule;
-    final rss = ref.read(rssProvider);
-    await HomeWidgetBridge.sync(
-      schedule: schedule,
-      unreadBySubject: rss.unreadBySubject,
-      totalUnread: rss.totalUnread,
-    );
+    final generation = ++_syncGeneration;
+    try {
+      final schedules = await ref
+          .read(scheduleStoreProvider)
+          .loadAllSchedules();
+      if (!mounted || generation != _syncGeneration) return;
+      final rss = ref.read(rssProvider);
+      if (!rss.loaded) return;
+      await HomeWidgetBridge.sync(
+        schedules: schedules,
+        unreadBySubject: rss.unreadBySubject,
+        totalUnread: rss.totalUnread,
+      );
+    } catch (_) {
+      // Preserve the previous snapshot if local data is unavailable.
+    }
   }
 
   @override

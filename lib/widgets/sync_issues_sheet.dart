@@ -51,14 +51,15 @@ class _SyncIssuesSheetState extends ConsumerState<SyncIssuesSheet> {
           _busyIds.clear();
           _loading = false;
           _retryingAll = false;
+          _loadError = null;
         });
       }
     });
     unawaited(_load());
   }
 
-  Future<List<PendingBangumiMutation>> _load({bool showSpinner = true}) async {
-    if (!_sameAccount) return const [];
+  Future<_SyncIssuesLoadResult> _load({bool showSpinner = true}) async {
+    if (!_sameAccount) return const _SyncIssuesLoadStale();
     final generation = ++_loadGeneration;
     if (showSpinner && mounted) {
       setState(() {
@@ -70,51 +71,88 @@ class _SyncIssuesSheetState extends ConsumerState<SyncIssuesSheet> {
       final issues = await ref
           .read(sessionProvider.notifier)
           .blockedSyncMutations();
-      if (!_sameAccount || generation != _loadGeneration) return const [];
+      if (!_sameAccount || generation != _loadGeneration) {
+        return const _SyncIssuesLoadStale();
+      }
       setState(() {
         _issues = issues;
         _loading = false;
         _loadError = null;
       });
-      return issues;
+      return _SyncIssuesLoaded(issues);
     } catch (error) {
-      if (!_sameAccount || generation != _loadGeneration) return const [];
+      if (!_sameAccount || generation != _loadGeneration) {
+        return const _SyncIssuesLoadStale();
+      }
+      final message = '读取同步问题失败：${_errorText(error)}';
       setState(() {
         _loading = false;
-        _loadError = '读取同步问题失败：${_errorText(error)}';
+        _loadError = message;
       });
-      return const [];
+      return _SyncIssuesLoadFailed(message);
     }
   }
 
   Future<void> _retry(PendingBangumiMutation mutation) async {
     if (_busyIds.contains(mutation.id)) return;
     setState(() => _busyIds.add(mutation.id));
-    final error = await ref
-        .read(sessionProvider.notifier)
-        .retryBlockedMutation(mutation);
-    final issues = await _load(showSpinner: false);
+    String? error;
+    try {
+      error = await ref
+          .read(sessionProvider.notifier)
+          .retryBlockedMutation(mutation);
+    } catch (caught) {
+      error = '重试同步失败：${_errorText(caught)}';
+    }
+    final result = await _load(showSpinner: false);
     if (!mounted || !_sameAccount) return;
     setState(() => _busyIds.remove(mutation.id));
-    final stillBlocked = issues.any(
-      (item) => item.id == mutation.id && item.revision == mutation.revision,
-    );
-    _showMessage(error ?? (stillBlocked ? '重试仍未成功，请查看最新失败原因' : '已重新提交这条修改'));
+    if (error != null) {
+      _showMessage(error);
+      return;
+    }
+    switch (result) {
+      case _SyncIssuesLoaded(:final issues):
+        final stillBlocked = issues.any(
+          (item) => item.id == mutation.id && item.revision == mutation.revision,
+        );
+        _showMessage(stillBlocked ? '重试仍未成功，请查看最新失败原因' : '已重新提交这条修改');
+      case _SyncIssuesLoadFailed(:final message):
+        _showMessage(message);
+      case _SyncIssuesLoadStale():
+        break;
+    }
   }
 
   Future<void> _retryAll() async {
     if (_retryingAll || _busyIds.isNotEmpty) return;
     setState(() => _retryingAll = true);
-    await ref
-        .read(sessionProvider.notifier)
-        .syncPendingChanges(retryBlocked: true);
-    final issues = await _load(showSpinner: false);
+    String? syncError;
+    try {
+      await ref
+          .read(sessionProvider.notifier)
+          .syncPendingChanges(retryBlocked: true);
+    } catch (error) {
+      syncError = '重试同步失败：${_errorText(error)}';
+    }
+    final result = await _load(showSpinner: false);
     if (!mounted || !_sameAccount) return;
     setState(() => _retryingAll = false);
-    if (issues.isEmpty) {
-      _showMessage('失败记录已重新提交同步');
-    } else {
-      _showMessage('${issues.length} 条修改仍未同步，请查看最新原因');
+    if (syncError != null) {
+      _showMessage(syncError);
+      return;
+    }
+    switch (result) {
+      case _SyncIssuesLoaded(:final issues):
+        if (issues.isEmpty) {
+          _showMessage('失败记录已重新提交同步');
+        } else {
+          _showMessage('${issues.length} 条修改仍未同步，请查看最新原因');
+        }
+      case _SyncIssuesLoadFailed(:final message):
+        _showMessage(message);
+      case _SyncIssuesLoadStale():
+        break;
     }
   }
 
@@ -140,15 +178,24 @@ class _SyncIssuesSheetState extends ConsumerState<SyncIssuesSheet> {
 
     setState(() => _busyIds.add(mutation.id));
     final controller = ref.read(sessionProvider.notifier);
-    final error = await controller.discardBlockedMutation(mutation);
-    await _load(showSpinner: false);
+    String? error;
+    try {
+      error = await controller.discardBlockedMutation(mutation);
+    } catch (caught) {
+      error = '停止上传失败：${_errorText(caught)}';
+    }
+    final result = await _load(showSpinner: false);
     if (!mounted || !_sameAccount) return;
     setState(() => _busyIds.remove(mutation.id));
     if (error != null) {
       _showMessage(error);
       return;
     }
-    _showMessage('已停止上传；下次成功刷新后将以服务器数据为准');
+    if (result is _SyncIssuesLoadFailed) {
+      _showMessage('已停止上传，但${result.message}');
+    } else {
+      _showMessage('已停止上传；下次成功刷新后将以服务器数据为准');
+    }
     unawaited(controller.refresh(showIndicator: false));
   }
 
@@ -200,7 +247,9 @@ class _SyncIssuesSheetState extends ConsumerState<SyncIssuesSheet> {
                   const SizedBox(width: 4),
                   FilledButton.tonalIcon(
                     onPressed:
-                        _issues.every((issue) => issue.superseded) ||
+                        _loading ||
+                            _loadError != null ||
+                            _issues.every((issue) => issue.superseded) ||
                             _retryingAll ||
                             _busyIds.isNotEmpty
                         ? null
@@ -456,4 +505,24 @@ String _formatTime(DateTime value) {
 String _errorText(Object error) {
   final text = error.toString().replaceFirst('Exception: ', '').trim();
   return text.isEmpty ? '发生了意外错误' : text;
+}
+
+sealed class _SyncIssuesLoadResult {
+  const _SyncIssuesLoadResult();
+}
+
+final class _SyncIssuesLoaded extends _SyncIssuesLoadResult {
+  const _SyncIssuesLoaded(this.issues);
+
+  final List<PendingBangumiMutation> issues;
+}
+
+final class _SyncIssuesLoadFailed extends _SyncIssuesLoadResult {
+  const _SyncIssuesLoadFailed(this.message);
+
+  final String message;
+}
+
+final class _SyncIssuesLoadStale extends _SyncIssuesLoadResult {
+  const _SyncIssuesLoadStale();
 }

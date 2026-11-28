@@ -178,6 +178,8 @@ WebviewBridge::WebviewBridge(flutter::BinaryMessenger* messenger,
   texture_bridge_ =
       std::make_unique<TextureBridgeGpu>(graphics_context, webview_->surface());
 
+  if (!texture_bridge_->HasCaptureItem()) return;
+
   flutter_texture_ =
       std::make_unique<flutter::TextureVariant>(flutter::GpuSurfaceTexture(
           kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
@@ -188,6 +190,7 @@ WebviewBridge::WebviewBridge(flutter::BinaryMessenger* messenger,
           }));
 
   texture_id_ = texture_registrar->RegisterTexture(flutter_texture_.get());
+  if (texture_id_ < 0) return;
   texture_bridge_->SetOnFrameAvailable(
       [this]() { texture_registrar_->MarkTextureFrameAvailable(texture_id_); });
   // texture_bridge_->SetOnSurfaceSizeChanged([this](Size size) {
@@ -229,8 +232,8 @@ WebviewBridge::WebviewBridge(flutter::BinaryMessenger* messenger,
 }
 
 WebviewBridge::~WebviewBridge() {
-  method_channel_->SetMethodCallHandler(nullptr);
-  texture_registrar_->UnregisterTexture(texture_id_);
+  if (method_channel_) method_channel_->SetMethodCallHandler(nullptr);
+  if (texture_id_ >= 0) texture_registrar_->UnregisterTexture(texture_id_);
   // Tear down explicitly in a safe order: ~Webview closes the WebView2
   // controller, which can synchronously raise LostFocus and try to emit
   // through the event sink. Relying on member destruction order alone would
@@ -483,7 +486,7 @@ void WebviewBridge::HandleMethodCall(
                                static_cast<size_t>(height),
                                static_cast<float>(scale_factor));
 
-      texture_bridge_->Start();
+      if (!texture_bridge_->Start()) return result->Error("capture_failed", "Cannot start graphics capture.");
       return result->Success();
     }
     return result->Error(kErrorInvalidArgs);
@@ -550,7 +553,7 @@ void WebviewBridge::HandleMethodCall(
   // resume
   if (method_name.compare(kMethodResume) == 0) {
     webview_->Resume();
-    texture_bridge_->Start();
+    if (!texture_bridge_->Start()) return result->Error("capture_failed", "Cannot resume graphics capture.");
     return result->Success();
   }
 

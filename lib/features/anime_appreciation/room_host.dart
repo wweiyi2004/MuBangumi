@@ -228,9 +228,11 @@ class RoomHost extends ChangeNotifier {
   }
 
   Future<void> start() async {
-    if (busy || running) return;
+    if (_disposed || busy || running) return;
     busy = true;
-    ++_generation;
+    final generation = ++_generation;
+    remote = false;
+    bool cancelled() => generation != _generation || _disposed;
     networkNotice = null;
     addresses = [];
     event = null;
@@ -243,7 +245,9 @@ class RoomHost extends ChangeNotifier {
         throw const RoomError(400, 'iOS 暂支持参与和远程管理，请使用 Windows / Android 托管服务');
       }
       if (Platform.isAndroid) await _channel.invokeMethod<void>('start');
+      if (cancelled()) return;
       final directory = await _directory();
+      if (cancelled()) return;
       final data = Directory('${directory.path}/banjian')
         ..createSync(recursive: true);
       final assets = <String, List<int>>{};
@@ -261,13 +265,19 @@ class RoomHost extends ChangeNotifier {
           bytes.lengthInBytes,
         );
       }
+      if (cancelled()) return;
       password = newSecret(12);
       final receive = _receive = ReceivePort();
       final ready = Completer<int>();
+      // The isolate may exit before spawn returns its handle.
+      ready.future.ignore();
       final stopped = _stopped = Completer<void>();
       receive.listen((data) {
         if (!identical(_receive, receive)) return;
-        if (data is SendPort) _control = data;
+        if (data is SendPort) {
+          _control = data;
+          if (cancelled()) data.send('stop');
+        }
         if (data is int && !ready.isCompleted) ready.complete(data);
         if (data is String && !ready.isCompleted) {
           ready.completeError(RoomError(500, data));
@@ -290,7 +300,7 @@ class RoomHost extends ChangeNotifier {
           }
         }
       });
-      _isolate = await Isolate.spawn(_hostMain, {
+      final isolate = await Isolate.spawn(_hostMain, {
         'send': _receive!.sendPort,
         'path': '${data.path}/banjian.sqlite',
         'password': password,
@@ -298,21 +308,30 @@ class RoomHost extends ChangeNotifier {
         'port': port,
         'autoCacheCovers': autoCacheCovers,
       }, onExit: _receive!.sendPort);
+      if (cancelled()) {
+        isolate.kill(priority: Isolate.immediate);
+        return;
+      }
+      _isolate = isolate;
       final actualPort = await ready.future.timeout(
         const Duration(seconds: 20),
       );
+      if (cancelled()) return;
       base = Uri.parse('http://127.0.0.1:$actualPort');
       api = RoomApi(base!);
-      api!.token = (await api!.request('login', {
-        'password': password,
-      }))['token'];
+      final login = await api!.request('login', {'password': password});
+      if (cancelled()) return;
+      api!.token = login['token'];
       remote = false;
       running = true;
       await _loadCommands();
+      if (cancelled()) return;
       await refreshAddresses();
+      if (cancelled()) return;
       await refresh();
-      _beginPoll();
+      if (!cancelled()) _beginPoll();
     } catch (e) {
+      if (cancelled()) return;
       error = e is SocketException
           ? '端口 43928 已占用或网络不可用，请停止其他番键会服务后重试'
           : e.toString();

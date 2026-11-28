@@ -34,7 +34,7 @@ class WebviewBridge {
       method_channel_;
 
   flutter::TextureRegistrar* texture_registrar_;
-  int64_t texture_id_;
+  int64_t texture_id_ = -1;
 
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& method_call,

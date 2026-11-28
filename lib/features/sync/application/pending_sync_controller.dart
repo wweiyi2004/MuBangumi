@@ -55,42 +55,83 @@ class PendingSyncController {
 
   Future<void> sync({bool retryBlocked = false}) {
     if (_disposed) return Future.value();
+    final initiator = readAccount();
+    if (initiator == null) return Future.value();
     final active = _inFlight;
-    if (active == null) return _startDrain(retryBlocked: retryBlocked);
+    if (active == null) {
+      return _enqueueDrain(
+        () => _drain(account: initiator, retryBlocked: retryBlocked),
+      );
+    }
     if (!retryBlocked) return active;
-    // Manual retry joins the current upload, then performs another pass.
-    // Keep the whole chain registered so callers cannot start a parallel drain.
-    final future = () async {
+    // Manual retry joins the current upload, then performs another pass only
+    // for the login that initiated it. Keep the whole chain registered so
+    // callers cannot start a parallel drain.
+    return _enqueueDrain(() async {
       try {
         await active;
       } catch (_) {}
-      await _startDrain(retryBlocked: true);
-    }();
-    _inFlight = future;
-    return future;
-  }
-
-  Future<void> _startDrain({required bool retryBlocked}) {
-    final future = _drain(retryBlocked: retryBlocked);
-    _inFlight = future;
-    return future.whenComplete(() {
-      if (identical(_inFlight, future)) _inFlight = null;
+      if (!_isCurrent(initiator)) {
+        await _scheduleCurrentAccountIfPending();
+        return;
+      }
+      await _drain(account: initiator, retryBlocked: true);
     });
   }
 
-  Future<void> _drain({required bool retryBlocked}) async {
+  Future<void> _enqueueDrain(Future<void> Function() run) {
+    final completer = Completer<void>();
+    final future = completer.future;
+    _inFlight = future;
+    Future<void>.sync(run).then(
+      (_) {
+        if (identical(_inFlight, future)) _inFlight = null;
+        if (!completer.isCompleted) completer.complete();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_inFlight, future)) _inFlight = null;
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      },
+    );
+    return future;
+  }
+
+  Future<void> _scheduleCurrentAccountIfPending() async {
     if (_disposed) return;
-    final account = readAccount();
-    if (account == null) return;
-    cancelRetry();
+    // New-account edits may have joined the old drain. Count the current
+    // account explicitly; old completion must never update its UI state.
+    final nextAccount = readAccount();
+    if (nextAccount != null &&
+        await refreshCount(account: nextAccount) > 0 &&
+        _isCurrent(nextAccount)) {
+      _scheduleRetry(immediate: true);
+    }
+  }
+
+  Future<void> _drain({
+    required SyncAccount account,
+    required bool retryBlocked,
+  }) async {
+    if (!_isCurrent(account)) return;
     if (retryBlocked) {
       try {
         await _store.retryBlocked(account.username);
       } catch (_) {
-        return;
+        if (!_isCurrent(account)) {
+          await _scheduleCurrentAccountIfPending();
+          return;
+        }
+        _scheduleRetry();
+        rethrow;
       }
     }
-    if (!_isCurrent(account)) return;
+    if (!_isCurrent(account)) {
+      await _scheduleCurrentAccountIfPending();
+      return;
+    }
+    cancelRetry();
     onProgress(account, const SyncProgress(isSyncing: true));
     var retryLater = false;
     var changedWhileSyncing = false;
@@ -135,14 +176,7 @@ class PendingSyncController {
           _scheduleRetry();
         }
       } else if (!_disposed) {
-        // New-account edits may have joined the old drain. Count the current
-        // account explicitly; old completion must never update its UI state.
-        final nextAccount = readAccount();
-        if (nextAccount != null &&
-            await refreshCount(account: nextAccount) > 0 &&
-            _isCurrent(nextAccount)) {
-          _scheduleRetry(immediate: true);
-        }
+        await _scheduleCurrentAccountIfPending();
       }
     }
   }

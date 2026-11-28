@@ -187,3 +187,12 @@ def test_item_flag_counts_aggregate():
     assert flat.count("strict_cold_new_release") == 2  # items 3, 5
     assert flat.count("train_zero_interaction") == 1   # item 7
     assert flat.count("unknown_air_date") == 1   # item 6
+
+
+def test_mid_quarter_cutoff_excludes_gap_before_validation():
+    cutoff = dt.date(2025, 11, 30)
+    assert splits.split_for_date("2025-12-01", cutoff) is None
+    assert splits.interaction_split("2025-12-01T00:00:00Z", None, cutoff) == (
+        "unassigned", "between_training_and_validation"
+    )
+    assert splits.interaction_split("2026-01-01T00:00:00Z", None, cutoff)[0] == "validation"

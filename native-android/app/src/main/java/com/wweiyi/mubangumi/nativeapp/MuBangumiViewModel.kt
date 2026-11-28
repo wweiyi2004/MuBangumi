@@ -7,7 +7,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 enum class SessionPhase { Booting, SignedOut, SignedIn }
@@ -38,6 +43,8 @@ data class AppState(
 )
 
 class MuBangumiViewModel(application: Application) : AndroidViewModel(application) {
+    private val sessionJob = SupervisorJob(viewModelScope.coroutineContext[Job])
+    private val sessionScope = CoroutineScope(viewModelScope.coroutineContext + sessionJob)
     private val api = BangumiApi()
     private val preferences = application.getSharedPreferences("mubangumi_native", 0)
 
@@ -65,8 +72,10 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun enterDemo() {
+        sessionJob.cancelChildren()
         val collections = demoCollections()
-        state = state.copy(
+        state = AppState(
+            isDarkMode = state.isDarkMode,
             phase = SessionPhase.SignedIn,
             user = BangumiUser(0, "mubangumi_demo", "MuBangumi", "", "原生 Android 预览模式"),
             collections = collections,
@@ -78,6 +87,7 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun signOut() {
+        sessionJob.cancelChildren()
         preferences.edit().remove("access_token").apply()
         state = AppState(phase = SessionPhase.SignedOut, isDarkMode = state.isDarkMode)
     }
@@ -88,19 +98,19 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
             state = state.copy(message = "演示数据已是最新")
             return
         }
-        viewModelScope.launch {
+        sessionScope.launch {
             state = state.copy(isRefreshing = true, message = null)
-            runCatching { api.getCollections(user.username, state.token) }
+            sessionRequest { api.getCollections(user.username, state.token) }
                 .onSuccess { state = state.copy(collections = it, isRefreshing = false) }
                 .onFailure { state = state.copy(isRefreshing = false, message = friendlyMessage(it)) }
         }
     }
 
     fun loadDiscover(type: SubjectType = SubjectType.Anime) {
-        viewModelScope.launch {
+        sessionScope.launch {
             state = state.copy(isDiscoverLoading = true, searchResults = emptyList(), message = null)
             val now = LocalDate.now()
-            runCatching {
+            sessionRequest {
                 api.browseSubjects(
                     type = type,
                     year = if (type == SubjectType.Anime) now.year else null,
@@ -119,18 +129,18 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
             state = state.copy(searchResults = emptyList())
             return
         }
-        viewModelScope.launch {
+        sessionScope.launch {
             state = state.copy(isDiscoverLoading = true, message = null)
-            runCatching { api.searchSubjects(keyword.trim(), type) }
+            sessionRequest { api.searchSubjects(keyword.trim(), type) }
                 .onSuccess { state = state.copy(searchResults = it, isDiscoverLoading = false) }
                 .onFailure { state = state.copy(isDiscoverLoading = false, message = friendlyMessage(it)) }
         }
     }
 
     fun loadCommunity(kind: String = "group") {
-        viewModelScope.launch {
+        sessionScope.launch {
             state = state.copy(isCommunityLoading = true, message = null)
-            runCatching { api.getTopics(kind) }
+            sessionRequest { api.getTopics(kind) }
                 .onSuccess { state = state.copy(topics = it, isCommunityLoading = false) }
                 .onFailure { state = state.copy(isCommunityLoading = false, message = friendlyMessage(it)) }
         }
@@ -138,8 +148,8 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openSubject(subject: Subject) {
         state = state.copy(selectedSubject = subject, isDetailLoading = true, message = null)
-        viewModelScope.launch {
-            runCatching { api.getSubject(subject.id) }
+        sessionScope.launch {
+            sessionRequest { api.getSubject(subject.id) }
                 .onSuccess { state = state.copy(selectedSubject = it, isDetailLoading = false) }
                 .onFailure { state = state.copy(isDetailLoading = false, message = friendlyMessage(it)) }
         }
@@ -147,8 +157,8 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openTopic(topic: CommunityTopic) {
         state = state.copy(selectedTopic = topic, topicDetail = null, isTopicLoading = true, message = null)
-        viewModelScope.launch {
-            runCatching { api.getTopicDetail(topic) }
+        sessionScope.launch {
+            sessionRequest { api.getTopicDetail(topic) }
                 .onSuccess { state = state.copy(topicDetail = it, isTopicLoading = false) }
                 .onFailure { state = state.copy(isTopicLoading = false, message = friendlyMessage(it)) }
         }
@@ -164,9 +174,9 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
             state = state.copy(friends = demoFriends(), isFriendsLoading = false)
             return
         }
-        viewModelScope.launch {
+        sessionScope.launch {
             state = state.copy(isFriendsLoading = true, message = null)
-            runCatching { api.getFriends(user.username, state.token) }
+            sessionRequest { api.getFriends(user.username, state.token) }
                 .onSuccess { state = state.copy(friends = it, isFriendsLoading = false) }
                 .onFailure { state = state.copy(isFriendsLoading = false, message = friendlyMessage(it)) }
         }
@@ -177,9 +187,9 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
             state = state.copy(notices = demoNotices(), isNoticesLoading = false)
             return
         }
-        viewModelScope.launch {
+        sessionScope.launch {
             state = state.copy(isNoticesLoading = true, message = null)
-            runCatching { api.getNotices(state.token) }
+            sessionRequest { api.getNotices(state.token) }
                 .onSuccess { state = state.copy(notices = it, isNoticesLoading = false) }
                 .onFailure { state = state.copy(isNoticesLoading = false, message = friendlyMessage(it)) }
         }
@@ -190,8 +200,8 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
         if (ids.isEmpty()) return
         state = state.copy(notices = state.notices.map { it.copy(unread = false) })
         if (state.isDemo) return
-        viewModelScope.launch {
-            runCatching { api.markNoticesRead(state.token, ids) }
+        sessionScope.launch {
+            sessionRequest { api.markNoticesRead(state.token, ids) }
                 .onFailure { state = state.copy(message = friendlyMessage(it)) }
         }
     }
@@ -217,8 +227,8 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
             message = "已设为${status.label(subject.type)}",
         )
         if (state.isDemo) return
-        viewModelScope.launch {
-            runCatching { api.updateCollection(subject.id, status, state.token, previous?.rate ?: 0) }
+        sessionScope.launch {
+            sessionRequest { api.updateCollection(subject.id, status, state.token, previous?.rate ?: 0) }
                 .onFailure {
                     val restored = state.collections.filterNot { item -> item.subjectId == subject.id }.toMutableList()
                     if (previous != null) restored.add(0, previous)
@@ -238,8 +248,8 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
             message = "第 ${next.epStatus} 集已标记为看过",
         )
         if (state.isDemo) return
-        viewModelScope.launch {
-            runCatching { api.markNextEpisode(item.subjectId, item.epStatus, state.token) }
+        sessionScope.launch {
+            sessionRequest { api.markNextEpisode(item.subjectId, item.epStatus, state.token) }
                 .onFailure {
                     state = state.copy(
                         collections = listOf(item) + state.collections.filterNot { it.subjectId == item.subjectId },
@@ -260,11 +270,12 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun authenticate(token: String, persist: Boolean) {
-        viewModelScope.launch {
-            state = state.copy(phase = SessionPhase.Booting, isRefreshing = true, message = null)
-            runCatching {
+        sessionJob.cancelChildren()
+        sessionScope.launch {
+            state = AppState(phase = SessionPhase.Booting, isRefreshing = true, isDarkMode = state.isDarkMode)
+            sessionRequest {
                 val user = api.getMe(token)
-                val collections = async { api.getCollections(user.username, token) }.await()
+                val collections = api.getCollections(user.username, token)
                 user to collections
             }.onSuccess { (user, collections) ->
                 if (persist) preferences.edit().putString("access_token", token).apply()
@@ -319,4 +330,10 @@ class MuBangumiViewModel(application: Application) : AndroidViewModel(applicatio
         BangumiNoticeNative(1, "有人回复了你的话题", 1, 1, 3, true, "刚刚", BangumiUser(2, "sai", "Sai", "", "")),
         BangumiNoticeNative(2, "你的好友更新了收藏", 2, 265, 0, false, "昨天 18:20", BangumiUser(10009, "zmsws801", "Mobius", "", "")),
     )
+}
+
+internal suspend fun <T> sessionRequest(block: suspend () -> T): Result<T> {
+    val result = runCatching { block() }
+    currentCoroutineContext().ensureActive()
+    return result
 }

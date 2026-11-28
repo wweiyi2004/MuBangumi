@@ -102,9 +102,6 @@ class SettingsPage extends ConsumerWidget {
                             return;
                           }
                           final controller = ref.read(sessionProvider.notifier);
-                          await controller.syncPendingChanges(
-                            retryBlocked: true,
-                          );
                           await controller.refresh();
                         },
                 ),

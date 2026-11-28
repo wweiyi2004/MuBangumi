@@ -127,6 +127,33 @@ void main() {
   );
 
   test(
+    'uncertain unresolved legacy target holds later messages until bound',
+    () async {
+      final legacy = await store.enqueueDraft(
+        draft('legacy'),
+        expectedRevision: 0,
+        receiver: 'old-alias',
+        related: 'topic',
+      );
+      final other = await store.enqueueDraft(
+        draft('other'),
+        expectedRevision: 0,
+        receiver: '99',
+        related: 'topic',
+      );
+      await store.changeCommand(
+        1,
+        legacy.command.id,
+        from: {PmSendStatus.queued},
+        to: PmSendStatus.uncertain,
+      );
+      expect(await store.claimNext(1), isNull);
+      await store.bindRecipient(1, legacy.command.id, 42);
+      expect((await store.claimNext(1))!.id, other.command.id);
+    },
+  );
+
+  test(
     'crash recovery retries only preflight; possible sends become uncertain',
     () async {
       final first = await store.enqueueDraft(

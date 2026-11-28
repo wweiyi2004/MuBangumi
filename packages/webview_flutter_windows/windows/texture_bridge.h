@@ -26,6 +26,7 @@ class TextureBridge {
                 ABI::Windows::UI::Composition::IVisual* visual);
   virtual ~TextureBridge();
 
+  bool HasCaptureItem() const { return capture_item_.get() != nullptr; }
   bool Start();
   void Stop();
 
