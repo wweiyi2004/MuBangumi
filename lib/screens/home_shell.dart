@@ -1,5 +1,5 @@
 import 'dart:async';
-import '../features/anime_appreciation/room_pages.dart';
+import '../features/anime_appreciation/room_participation_page.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

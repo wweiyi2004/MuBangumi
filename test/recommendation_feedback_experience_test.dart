@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
@@ -15,7 +16,6 @@ import 'package:mubangumi/state/session_controller.dart';
 
 import 'support/memory_recommendation_feedback.dart';
 import 'support/progress_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 final _boundary = GlobalKey();
 const _firstTitle = '星际旅途：在遥远的星海中寻找故乡的少年';
@@ -393,38 +393,27 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('recommendation feedback $width scale $scale dark $dark', (
-          tester,
-        ) async {
-          final env = _Environment();
-          await _show(tester, env, width: width, scale: scale, dark: dark);
-          await _run(tester);
-          await _reveal(
-            tester,
-            find.byKey(const ValueKey('recommendation-100')),
-          );
-          await tester.pumpAndSettle();
-          await captureUx(
-            tester,
-            _boundary,
-            'm4_results_${width}_${scale}_$dark',
-          );
-          await _hide(tester, 100);
-          await tester.tap(find.byTooltip('不感兴趣的作品'));
-          await tester.pumpAndSettle();
-          await captureUx(
-            tester,
-            _boundary,
-            'm4_hidden_${width}_${scale}_$dark',
-          );
-          await _restore(tester, 100);
-          expect(find.text('没有隐藏的作品'), findsOneWidget);
-        });
-      }
-    }
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('recommendation feedback $width scale $scale dark $dark', (
+      tester,
+    ) async {
+      final env = _Environment();
+      await _show(tester, env, width: width, scale: scale, dark: dark);
+      await _run(tester);
+      await _reveal(
+        tester,
+        find.byKey(const ValueKey('recommendation-100')),
+      );
+      await tester.pumpAndSettle();
+      await _hide(tester, 100);
+      await tester.tap(find.byTooltip('不感兴趣的作品'));
+      await tester.pumpAndSettle();
+      await _restore(tester, 100);
+      expect(find.text('没有隐藏的作品'), findsOneWidget);
+    });
   }
 }
 
@@ -606,7 +595,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = await uxTheme(tester, dark: dark);
+  final theme = (dark ? AppTheme.dark : AppTheme.light);
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),

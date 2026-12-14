@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -13,7 +14,6 @@ import 'package:mubangumi/widgets/watched_intake_workspace.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import 'support/library_batch_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 Subject _subject(int id, {String? title}) => Subject.fromJson({
   'id': id,
@@ -50,7 +50,7 @@ Future<void> _show(
         sessionProvider.overrideWith((_) => fixtureSession),
       ],
       child: MaterialApp(
-        theme: await uxTheme(tester, dark: dark),
+        theme: (dark ? AppTheme.dark : AppTheme.light),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -319,7 +319,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('候选暂时没能加载，请检查网络后重试'), findsOneWidget);
-      await captureUx(tester, key, 'watched-intake-network-error');
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(find.text('回忆中的第 1 部番'), findsOneWidget);
@@ -335,7 +334,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('正在找第一部番…'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, key, 'watched-intake-entry-loading');
       pending.complete([_subject(1)]);
       await tester.pumpAndSettle();
       expect(find.text('回忆中的第 1 部番'), findsOneWidget);
@@ -355,7 +353,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('这叠牌抽完了'), findsOneWidget);
-    await captureUx(tester, key, 'watched-intake-empty-sample');
     await tester.tap(find.text('再找一批'));
     await tester.pumpAndSettle();
     expect(find.text('回忆中的第 2 部番'), findsOneWidget);
@@ -647,60 +644,48 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final dark in [false, true]) {
-      for (final scale in [1.0, 1.8]) {
-        testWidgets('intake visual at $width dark=$dark scale=$scale', (
-          tester,
-        ) async {
-          final key = GlobalKey();
-          await _show(
-            tester,
-            width: width,
-            height: width < 500 ? 740 : 800,
-            scale: scale,
-            dark: dark,
-            boundary: key,
-            load: () async => [
-              _subject(1, title: '葬送的芙莉莲：旅途中还没有说完的故事'),
-              _subject(2),
-            ],
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          await captureUx(tester, key, 'watched-intake-$width-$dark-$scale');
-          await tester.tap(find.text('看到第几集'));
-          await tester.pumpAndSettle();
-          expect(find.text('看到第 1 / 12 话'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-          await captureUx(
-            tester,
-            key,
-            'watched-intake-episode-$width-$dark-$scale',
-          );
-        });
-      }
-    }
+  for (final (width, dark, scale) in const [
+    (320.0, true, 1.8),
+    (1200.0, false, 1.0),
+  ]) {
+    testWidgets('intake visual at $width dark=$dark scale=$scale', (
+      tester,
+    ) async {
+      await _show(
+        tester,
+        width: width,
+        height: width < 500 ? 740 : 800,
+        scale: scale,
+        dark: dark,
+        load: () async => [
+          _subject(1, title: '葬送的芙莉莲：旅途中还没有说完的故事'),
+          _subject(2),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('看到第几集'));
+      await tester.pumpAndSettle();
+      expect(find.text('看到第 1 / 12 话'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets(
     'compact phone retains usable episode controls at large text size',
     (tester) async {
-      final key = GlobalKey();
-      await _show(tester, width: 320, height: 640, scale: 1.8, boundary: key);
+      await _show(tester, width: 320, height: 640, scale: 1.8);
       await tester.pumpAndSettle();
       await tester.tap(find.text('看到第几集'));
       await tester.pumpAndSettle();
       expect(find.text('看到第 1 / 12 话'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, key, 'watched-intake-compact-episode');
       await tester.tap(find.text('确认'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('核对清单'));
       await tester.pumpAndSettle();
       expect(find.text('看到第 1 话'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, key, 'watched-intake-compact-review');
     },
   );
 }

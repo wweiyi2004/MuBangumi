@@ -4,7 +4,8 @@ import '../models/bangumi_models.dart';
 import '../core/network/bangumi_support.dart';
 import '../models/community_models.dart';
 import '../core/shortcuts/shared_bangumi_link.dart';
-import '../widgets/community_composer.dart' show CommunityTokenProvider;
+import '../features/anime_scene/domain/anime_scene_match.dart';
+import '../features/community/presentation/community_callbacks.dart' show CommunityTokenProvider;
 
 /// Cross-feature navigation describes a destination; only the composition root
 /// knows which concrete screen renders it. Tests can supply a small resolver.
@@ -33,8 +34,9 @@ sealed class AppDestination extends StatelessWidget {
 }
 
 class SubjectRoute extends AppDestination {
-  const SubjectRoute({super.key, required this.subject});
+  const SubjectRoute({super.key, required this.subject, this.sceneMatch});
   final Subject subject;
+  final AnimeSceneMatch? sceneMatch;
 }
 
 class SubjectStaffRoute extends AppDestination {

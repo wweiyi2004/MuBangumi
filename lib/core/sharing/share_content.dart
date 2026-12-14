@@ -211,16 +211,9 @@ class ShareContent {
 
 ShareProgressCard? _shareProgressCard(CommunityTimelineProgress? progress) {
   if (progress == null || progress.title.isEmpty) return null;
-  final episode = progress.episode;
-  final subtitle = episode == null
-      ? _batchProgressText(progress)
-      : [
-          _episodeLabel(episode),
-          if (episode.title.isNotEmpty) episode.title,
-        ].join(' · ');
   return ShareProgressCard(
     title: progress.title,
-    subtitle: subtitle,
+    subtitle: progress.subtitleText,
     score: progress.score > 0 ? '评分 ${progress.score.toStringAsFixed(1)}' : '',
     marks: _progressMarks(progress),
   );
@@ -229,7 +222,7 @@ ShareProgressCard? _shareProgressCard(CommunityTimelineProgress? progress) {
 List<ShareEpisodeMark> _progressMarks(CommunityTimelineProgress progress) {
   final episode = progress.episode;
   if (episode != null) {
-    return [ShareEpisodeMark(_episodeLabel(episode), active: true)];
+    return [ShareEpisodeMark(episode.shortLabel, active: true)];
   }
   final count = progress.episodeProgress ?? 0;
   final volume = progress.volumeProgress ?? 0;
@@ -241,34 +234,6 @@ List<ShareEpisodeMark> _progressMarks(CommunityTimelineProgress progress) {
     for (var number = first; number <= count; number++)
       ShareEpisodeMark('EP.$number', active: number == count),
   ];
-}
-
-String _episodeLabel(CommunityTimelineEpisode episode) {
-  final prefix = switch (episode.type) {
-    1 => 'SP',
-    2 => 'OP',
-    3 => 'ED',
-    4 => 'PV',
-    5 => 'MAD',
-    6 => 'OTHER',
-    _ => 'EP',
-  };
-  final sort = episode.sort == episode.sort.roundToDouble()
-      ? episode.sort.toInt().toString()
-      : episode.sort.toStringAsFixed(1);
-  return '$prefix.$sort';
-}
-
-String _batchProgressText(CommunityTimelineProgress progress) {
-  final episode = progress.episodeProgress;
-  final volume = progress.volumeProgress;
-  final parts = <String>[
-    if (volume != null)
-      '第 $volume${progress.volumeTotal.isEmpty ? '' : '/${progress.volumeTotal}'} 卷',
-    if (episode != null)
-      '第 $episode${progress.episodeTotal.isEmpty ? '' : '/${progress.episodeTotal}'} 话',
-  ];
-  return parts.isEmpty ? '更新了章节进度' : '进度 ${parts.join(' · ')}';
 }
 
 String plainShareText(String source) {

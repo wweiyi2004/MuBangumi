@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'package:mubangumi/state/short_review_draft.dart';
@@ -7,7 +8,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mubangumi/widgets/mobile_subject_actions.dart';
 import 'package:mubangumi/widgets/community_widgets.dart';
-import 'support/ux_visuals.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/bangumi_oauth.dart';
@@ -15,6 +15,7 @@ import 'package:mubangumi/core/network/bangumi_api.dart';
 import 'package:mubangumi/core/network/bangumi_endpoints.dart';
 import 'package:mubangumi/core/network/bangumi_support.dart';
 import 'package:mubangumi/core/network/netaba_api.dart';
+import 'package:mubangumi/features/anime_scene/domain/anime_scene_match.dart';
 import 'package:mubangumi/core/storage/snapshot_cache.dart';
 import 'package:mubangumi/core/storage/bangumi_sync_store.dart';
 import 'package:mubangumi/core/storage/token_store.dart';
@@ -24,6 +25,40 @@ import 'package:mubangumi/screens/subject_detail_screen.dart';
 import 'package:mubangumi/state/session_controller.dart';
 
 void main() {
+  testWidgets(
+    'scene route shows the timestamp and highlight only for that visit',
+    (tester) async {
+      final api = _Api()..episodes.complete([_episode]);
+      await _show(
+        tester,
+        api,
+        _Cache(),
+        home: const SubjectRoute(
+          subject: _subject,
+          sceneMatch: AnimeSceneMatch(
+            anilistId: 11,
+            nativeTitle: '作品',
+            aliases: [],
+            similarity: .98,
+            seconds: 754,
+            episodeStart: 1,
+            episodeEnd: 1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 集 · 12 分 34 秒'), findsOneWidget);
+      expect(find.byTooltip('截图对应 · 第一集'), findsOneWidget);
+      expect(find.text('预览暂不可用'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _show(tester, api, _Cache());
+      await tester.pumpAndSettle();
+      expect(find.text('截图识别结果'), findsNothing);
+      expect(find.byTooltip('截图对应 · 第一集'), findsNothing);
+    },
+  );
+
   testWidgets('multiple comments without server IDs remain readable', (
     tester,
   ) async {
@@ -111,7 +146,7 @@ void main() {
         final cache = _Cache();
         final session = _Session(api, cache);
         final boundary = GlobalKey();
-        final theme = await uxTheme(tester, dark: false);
+        final theme = AppTheme.light;
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -148,7 +183,6 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.getRect(actions), before);
-        await captureUx(tester, boundary, 'mobile24_subject_320_$scale');
         await tester.tap(
           find.descendant(of: actions, matching: find.text('记进度')),
         );
@@ -175,7 +209,6 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(comment, '这是一条测试短评');
         await tester.pump();
-        await captureUx(tester, boundary, 'mobile24_comment_320_$scale');
         expect(tester.takeException(), isNull);
         // Closing before the debounce expires still persists, and reopening restores.
         tester.view.viewInsets = const FakeViewPadding();
@@ -275,7 +308,12 @@ void main() {
   });
 }
 
-Future<void> _show(WidgetTester tester, _Api api, _Cache cache) async {
+Future<void> _show(
+  WidgetTester tester,
+  _Api api,
+  _Cache cache, {
+  Widget home = const SubjectDetailScreen(subject: _subject),
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -284,9 +322,9 @@ Future<void> _show(WidgetTester tester, _Api api, _Cache cache) async {
         netabaApiProvider.overrideWithValue(_History()),
         sessionProvider.overrideWith((ref) => _Session(api, cache)),
       ],
-      child: const AppRouteScope(
+      child: AppRouteScope(
         resolve: AppRouter.resolve,
-        child: MaterialApp(home: SubjectDetailScreen(subject: _subject)),
+        child: MaterialApp(home: home),
       ),
     ),
   );

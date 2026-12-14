@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'package:flutter/material.dart';
@@ -13,7 +14,6 @@ import 'package:mubangumi/screens/community_topic_screen.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/widgets/community_widgets.dart';
 import 'support/progress_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 final boundary = GlobalKey();
 const topic = CommunityTopic(
@@ -184,7 +184,6 @@ void main() {
     await tester.tap(find.text('继续上次阅读'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await captureUx(tester, boundary, 'mobile24_topic_320_1.8');
   });
 }
 
@@ -204,7 +203,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = await uxTheme(tester, dark: false);
+  final theme = AppTheme.light;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [

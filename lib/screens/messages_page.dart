@@ -12,7 +12,7 @@ import 'package:flutter/cupertino.dart';
 import 'community_hub_page.dart';
 import 'friends_page.dart';
 import 'notify_page.dart';
-import 'pm_page.dart';
+import '../features/pm/presentation/pm_page.dart';
 
 class MessagesPage extends ConsumerStatefulWidget {
   const MessagesPage({super.key, this.initialTab = 0, this.communityService});

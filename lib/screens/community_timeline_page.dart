@@ -1,23 +1,24 @@
-import '../core/theme/anime_icon.dart';
-import '../state/service_providers.dart';
-import '../navigation/app_destination.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/external_link.dart';
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
-import '../models/bangumi_models.dart';
+import '../core/theme/anime_icon.dart';
 import '../models/community_models.dart';
 import '../models/community_topic_submission.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../navigation/app_destination.dart';
+import '../state/service_providers.dart';
 import '../state/user_preferences_controller.dart';
-import '../widgets/community_composer.dart';
-import '../widgets/community_widgets.dart';
+import '../widgets/app_ui.dart';
+import '../features/community/presentation/community_composer.dart';
 import '../widgets/community_loading.dart';
 import '../widgets/community_paging.dart';
+import '../widgets/community_widgets.dart';
 import 'community_target_navigation.dart';
-import 'website_login_screen.dart';
+import '../features/auth/presentation/website_login_screen.dart';
 
 class CommunityTimelinePage extends ConsumerStatefulWidget {
   const CommunityTimelinePage({
@@ -248,9 +249,7 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
       });
     } catch (error) {
       if (mounted && identity == _service.identityRevision) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
-        );
+        showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
       }
     } finally {
       if (mounted && identity == _service.identityRevision) {
@@ -264,26 +263,13 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
       return;
     }
     final identity = _service.identityRevision;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除这条动态？'),
-        content: const Text('此动态及其所有回复都会被删除，无法恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '删除这条动态？',
+      content: '此动态及其所有回复都会被删除，无法恢复。',
+      confirmLabel: '删除',
     );
-    if (confirmed != true ||
-        !mounted ||
-        identity != _service.identityRevision) {
+    if (!confirmed || !mounted || identity != _service.identityRevision) {
       return;
     }
     setState(() => _mutationBusy.add(item.id));
@@ -299,9 +285,7 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
       if (_items.isEmpty) await _load(refresh: true);
     } catch (error) {
       if (mounted && identity == _service.identityRevision) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
-        );
+        showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
       }
     } finally {
       if (mounted && identity == _service.identityRevision) {
@@ -417,7 +401,7 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
       if (!mounted || activeRequest != _requestId || mode != _mode) return;
       setState(() {
         _paging.loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -573,11 +557,10 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
         );
         return submission.confirmedId != null;
       },
-      inspectSubmission: () => launchUrl(
+      inspectSubmission: () => launchExternalLink(
         Uri.parse(
           'https://bgm.tv/user/${Uri.encodeComponent(draftAccount ?? '')}/timeline',
         ),
-        mode: LaunchMode.externalApplication,
       ),
       tokenProvider: widget.tokenProvider,
       isAccountCurrent: () =>
@@ -589,9 +572,7 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
           _service.postTimeline(content: content, turnstileToken: token),
     );
     if (!sent || !mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('动态已发布')));
+    showSnackMessage(context, '动态已发布', clearPrevious: false);
     await _load(refresh: true);
   }
 
@@ -621,9 +602,7 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
       ),
     );
     if (!sent || !mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('回复已发送')));
+    showSnackMessage(context, '回复已发送', clearPrevious: false);
     setState(() => _expandedReplies.add(item.id));
     await _loadReplies(item, refresh: true);
     if (!mounted) return;
@@ -683,31 +662,13 @@ class _CommunityTimelinePageState extends ConsumerState<CommunityTimelinePage> {
       }
       setState(() {
         _loadingReplies.remove(item.id);
-        _replyErrors[item.id] = error.toString().replaceFirst(
-          'Exception: ',
-          '',
-        );
+        _replyErrors[item.id] = cleanErrorMessage(error);
       });
     }
   }
 
-  void _openSubject(CommunityTimelineProgress progress) {
-    final episodeCount = int.tryParse(progress.episodeTotal) ?? 0;
-    final subject = Subject(
-      id: progress.subjectId,
-      name: progress.subjectName,
-      nameCn: progress.subjectNameCn,
-      imageUrl: progress.imageUrl,
-      summary: '',
-      episodeCount: episodeCount,
-      score: progress.score,
-      rank: progress.rank,
-      date: progress.episode?.airDate ?? '',
-    );
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => SubjectRoute(subject: subject)),
-    );
-  }
+  void _openSubject(CommunityTimelineProgress progress) =>
+      pushPage<void>(context, SubjectRoute(subject: progress.toSubject()));
 
   @override
   void dispose() {

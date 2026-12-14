@@ -1,6 +1,8 @@
-import '../../core/theme/anime_icon.dart';
 import 'package:flutter/material.dart';
+
+import '../../core/theme/anime_icon.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../widgets/bounded_image.dart';
 
 /// Round state as a small pill: green while scoring, amber when paused and
 /// grey otherwise. Pink stays reserved for actions and selection.
@@ -52,4 +54,49 @@ class RoomStatusChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Cached cover thumbnail shared between host and participant views.
+class RoomCoverThumb extends StatelessWidget {
+  const RoomCoverThumb({
+    super.key,
+    required this.base,
+    required this.cover,
+    required this.width,
+    required this.height,
+    this.errorIconColor,
+  });
+
+  final Uri base;
+  final String cover;
+  final double width;
+  final double height;
+  final Color? errorIconColor;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: AppRadius.small,
+    child: cover.isEmpty
+        ? Container(
+            width: width,
+            height: height,
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: const AnimeIcon(Icons.movie_outlined),
+          )
+        : Image.network(
+            base.resolve('/cover/$cover').toString(),
+            width: width,
+            height: height,
+            cacheWidth: imageDecodeExtent(
+              width,
+              MediaQuery.devicePixelRatioOf(context),
+            ),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => SizedBox(
+              width: width,
+              height: height,
+              child: AnimeIcon(Icons.movie_outlined, color: errorIconColor),
+            ),
+          ),
+  );
 }

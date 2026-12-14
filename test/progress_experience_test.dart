@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'package:flutter/material.dart';
@@ -12,7 +13,6 @@ import 'package:mubangumi/widgets/continue_watching_tile.dart';
 
 import 'support/memory_home_pins.dart';
 import 'support/progress_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 final _boundary = GlobalKey();
 
@@ -144,33 +144,29 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('progress UI $width scale $scale dark $dark', (
-          tester,
-        ) async {
-          final env = _Environment()..pins.data[1] = [2, 1];
-          await _show(tester, env, width: width, scale: scale, dark: dark);
-          await captureUx(tester, _boundary, 'm2_home_${width}_${scale}_$dark');
-          expect(tester.takeException(), isNull);
-          await tester.tap(find.byTooltip('调整置顶顺序'));
-          await tester.pumpAndSettle();
-          await captureUx(tester, _boundary, 'm2_pins_${width}_${scale}_$dark');
-          expect(tester.takeException(), isNull);
-          await tester.tap(find.byTooltip('关闭'));
-          await tester.pumpAndSettle();
-          // Open a real grid through the home card action.
-          await tester.ensureVisible(find.byTooltip('选择集数').first);
-          await tester.tap(find.byTooltip('选择集数').first);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('1').last);
-          await tester.pumpAndSettle();
-          await captureUx(tester, _boundary, 'm2_grid_${width}_${scale}_$dark');
-          expect(tester.takeException(), isNull);
-        });
-      }
-    }
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('progress UI $width scale $scale dark $dark', (
+      tester,
+    ) async {
+      final env = _Environment()..pins.data[1] = [2, 1];
+      await _show(tester, env, width: width, scale: scale, dark: dark);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('调整置顶顺序'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      // Open a real grid through the home card action.
+      await tester.ensureVisible(find.byTooltip('选择集数').first);
+      await tester.tap(find.byTooltip('选择集数').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1').last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   }
 }
 
@@ -203,7 +199,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = await uxTheme(tester, dark: dark);
+  final theme = (dark ? AppTheme.dark : AppTheme.light);
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),

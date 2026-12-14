@@ -1,20 +1,20 @@
-import '../core/theme/anime_icon.dart';
-import '../navigation/app_destination.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/insights/company_insights.dart';
+import '../core/json_parse.dart';
 import '../core/network/bangumi_support.dart';
-import '../models/bangumi_models.dart';
-import '../state/session_controller.dart';
-import '../widgets/subject_widgets.dart';
-import '../widgets/mono_collection_button.dart';
-import '../widgets/mono_profile_widgets.dart';
-import '../models/community_models.dart';
+import '../core/theme/anime_icon.dart';
 import '../core/theme/app_tokens.dart';
+import '../models/bangumi_models.dart';
+import '../models/community_models.dart';
+import '../navigation/app_destination.dart';
+import '../state/app_providers.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/mono_profile_widgets.dart';
+import '../widgets/subject_widgets.dart';
 
 const _companyDetailBatchSize = 36;
 const _companyDetailConcurrency = 4;
@@ -93,12 +93,9 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
       _characters = results[2] as List<MonoLinkedCharacter>;
       _loading = false;
       if (detail == null) {
-        _error =
-            detailError?.toString().replaceFirst(
-              RegExp(r'^.*Exception:\s*'),
-              '',
-            ) ??
-            '人物信息加载失败';
+        _error = detailError == null
+            ? '人物信息加载失败'
+            : cleanErrorMessage(detailError!, fallback: '人物信息加载失败');
       }
     });
     if (detail != null && detail.type == 2) {
@@ -341,39 +338,16 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
   }
 
   List<Widget> _buildPersonContent(PersonDetail? detail) => [
-    if (detail?.summary.isNotEmpty == true) ...[
-      const SizedBox(height: 18),
-      Text('简介', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 8),
-      Text(
-        detail!.summary.replaceAll('\r\n', '\n'),
-        style: Theme.of(context).textTheme.bodyLarge,
-      ),
-    ],
-    const SizedBox(height: 22),
-    Text('参与作品', style: Theme.of(context).textTheme.titleLarge),
-    const SizedBox(height: 8),
-    if (_subjects.isEmpty)
-      const EmptyState(
-        icon: Icons.movie_filter_outlined,
-        title: '暂无参与作品',
-        message: '这个人物还没有关联条目。',
-      )
-    else
-      for (final subject in _subjects.take(50))
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: MonoThumb(url: subject.imageUrl),
-          title: Text(subject.displayName),
-          subtitle: Text(
-            [
-              subject.type.label,
-              if (subject.staff.isNotEmpty) subject.staff,
-            ].join(' · '),
-          ),
-          trailing: const AnimeIcon(Icons.chevron_right_rounded),
-          onTap: () => _openCompanyWork(CompanyWorkCredit(link: subject)),
-        ),
+    ...buildMonoSummarySection(context, detail?.summary),
+    ...buildMonoSubjectsSection(
+      context,
+      heading: '参与作品',
+      emptyTitle: '暂无参与作品',
+      emptyMessage: '这个人物还没有关联条目。',
+      subjects: _subjects,
+      limit: 50,
+      onTap: (subject) => _openCompanyWork(CompanyWorkCredit(link: subject)),
+    ),
     const SizedBox(height: 18),
     Text('饰演角色', style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 8),
@@ -400,26 +374,21 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
             ].join(' · '),
           ),
           trailing: const AnimeIcon(Icons.chevron_right_rounded),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => CharacterRoute(
-                characterId: character.id,
-                seedName: character.name,
-                seedImageUrl: character.imageUrl,
-              ),
+          onTap: () => pushPage(
+            context,
+            CharacterRoute(
+              characterId: character.id,
+              seedName: character.name,
+              seedImageUrl: character.imageUrl,
             ),
           ),
         ),
   ];
 
-  void _openCompanyWork(CompanyWorkCredit credit) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            SubjectRoute(subject: credit.subject ?? credit.link.toSubject()),
-      ),
-    );
-  }
+  void _openCompanyWork(CompanyWorkCredit credit) => pushPage(
+    context,
+    SubjectRoute(subject: credit.subject ?? credit.link.toSubject()),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -427,111 +396,53 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
     final title =
         detail?.displayName ??
         (widget.seedName.isEmpty ? '人物' : widget.seedName);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        actions: [
-          MonoCollectionButton(
-            kind: CommunityTimelineTargetKind.person,
-            id: widget.personId,
-            onChanged: (value) {
-              if (mounted) setState(() => _collectionCount = value.count);
-            },
-          ),
-          IconButton(
-            tooltip: '人物讨论',
-            icon: const AnimeIcon(Icons.forum_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => TopicRoute(
-                  topic: CommunityTopic(
-                    id: widget.personId,
-                    kind: CommunityTopicKind.person,
-                    title: title,
-                    url: 'https://bgm.tv/rakuen/topic/prsn/${widget.personId}',
-                    webUrl: 'https://bgm.tv/person/${widget.personId}',
-                  ),
-                ),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: '在 Bangumi 打开',
-            onPressed: () => launchUrl(
-              Uri.parse('https://bgm.tv/person/${widget.personId}'),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const AnimeIcon(Icons.open_in_new_rounded),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _loading && detail == null
-            ? ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: const [
-                  SizedBox(height: 120),
-                  Center(child: CircularProgressIndicator()),
-                ],
-              )
-            : _error != null && detail == null
-            ? ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(24),
-                children: [
-                  EmptyState(
-                    icon: Icons.error_outline_rounded,
-                    title: '人物加载失败',
-                    message: _error!,
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(onPressed: _load, child: const Text('重试')),
-                ],
-              )
-            : ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  MediaQuery.sizeOf(context).width < 420 ? 12 : 16,
-                  12,
-                  MediaQuery.sizeOf(context).width < 420 ? 12 : 16,
-                  40,
-                ),
-                children: [
-                  MonoProfileHeader(
-                    fallbackIcon: detail?.type == 2
-                        ? Icons.business_rounded
-                        : Icons.person_rounded,
-                    imageHeight: 96,
-                    imageRadius: BorderRadius.circular(
-                      detail?.type == 2 ? 20 : 48,
-                    ),
-                    name: detail?.displayName ?? title,
-                    subtitle:
-                        detail != null &&
-                            detail.name.isNotEmpty &&
-                            detail.name != detail.displayName
-                        ? detail.name
-                        : '',
-                    imageUrl: detail?.imageUrl.isNotEmpty == true
-                        ? detail!.imageUrl
-                        : widget.seedImageUrl,
-                    meta: [
-                      if (detail?.type == 2) '公司',
-                      if (detail?.type == 3) '团体',
-                      ...?detail?.career,
-                      if (detail?.gender.isNotEmpty == true) detail!.gender,
-                      if ((_collectionCount ?? detail?.collectCount ?? 0) > 0)
-                        '收藏 ${_collectionCount ?? detail!.collectCount}',
-                    ],
-                  ),
-                  if (detail?.type == 2)
-                    ..._buildCompanyContent(detail!)
-                  else
-                    ..._buildPersonContent(detail),
-                ],
-              ),
-      ),
+    return MonoDetailScaffold(
+      title: title,
+      id: widget.personId,
+      targetKind: CommunityTimelineTargetKind.person,
+      topicKind: CommunityTopicKind.person,
+      rakuenSegment: 'prsn',
+      webSegment: 'person',
+      topicTooltip: '人物讨论',
+      errorTitle: '人物加载失败',
+      loading: _loading,
+      hasDetail: detail != null,
+      error: _error,
+      onRefresh: _load,
+      onCollectionCountChanged: (count) {
+        if (mounted) setState(() => _collectionCount = count);
+      },
+      children: [
+        MonoProfileHeader(
+          fallbackIcon: detail?.type == 2
+              ? Icons.business_rounded
+              : Icons.person_rounded,
+          imageHeight: 96,
+          imageRadius: BorderRadius.circular(detail?.type == 2 ? 20 : 48),
+          name: detail?.displayName ?? title,
+          subtitle:
+              detail != null &&
+                  detail.name.isNotEmpty &&
+                  detail.name != detail.displayName
+              ? detail.name
+              : '',
+          imageUrl: detail?.imageUrl.isNotEmpty == true
+              ? detail!.imageUrl
+              : widget.seedImageUrl,
+          meta: [
+            if (detail?.type == 2) '公司',
+            if (detail?.type == 3) '团体',
+            ...?detail?.career,
+            if (detail?.gender.isNotEmpty == true) detail!.gender,
+            if ((_collectionCount ?? detail?.collectCount ?? 0) > 0)
+              '收藏 ${_collectionCount ?? detail!.collectCount}',
+          ],
+        ),
+        if (detail?.type == 2)
+          ..._buildCompanyContent(detail!)
+        else
+          ..._buildPersonContent(detail),
+      ],
     );
   }
 }

@@ -1,13 +1,16 @@
-import '../widgets/bounded_image.dart';
-import '../core/theme/anime_icon.dart';
-import '../state/service_providers.dart';
-import '../navigation/app_destination.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/json_parse.dart';
 import '../core/social/common_friends.dart';
+import '../core/theme/anime_icon.dart';
 import '../models/bangumi_models.dart';
+import '../navigation/app_destination.dart';
+import '../state/service_providers.dart';
 import '../state/session_controller.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/subject_widgets.dart';
+import 'friends_page.dart';
 
 class CommonFriendsPage extends ConsumerStatefulWidget {
   const CommonFriendsPage({
@@ -97,7 +100,7 @@ class _CommonFriendsPageState extends ConsumerState<CommonFriendsPage> {
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -123,25 +126,12 @@ class _CommonFriendsPageState extends ConsumerState<CommonFriendsPage> {
       body: RefreshIndicator(
         onRefresh: () => _load(refresh: true),
         child: _loading && _friends.isEmpty
-            ? ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: const [
-                  SizedBox(height: 180),
-                  Center(child: CircularProgressIndicator()),
-                ],
-              )
+            ? const ScrollableLoadingView(topSpacing: 180)
             : _error != null && _friends.isEmpty
-            ? ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  SizedBox(
-                    height: MediaQuery.sizeOf(context).height * 0.55,
-                    child: _ErrorState(
-                      message: _error!,
-                      onRetry: () => _load(refresh: true),
-                    ),
-                  ),
-                ],
+            ? ScrollableErrorView(
+                title: '加载失败',
+                message: _error!,
+                onRetry: () => _load(refresh: true),
               )
             : ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -182,8 +172,9 @@ class _CommonFriendsPageState extends ConsumerState<CommonFriendsPage> {
                   if (index == items.length + 1) {
                     if (items.isEmpty) {
                       return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 56),
-                        child: _EmptyState(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: EmptyState(
+                          icon: Icons.people_outline_rounded,
                           title: _friends.isEmpty ? '暂时没有共同好友' : '没有匹配的共同好友',
                           message: _friends.isEmpty
                               ? '当你们都添加同一位用户后，他会出现在这里。'
@@ -194,7 +185,7 @@ class _CommonFriendsPageState extends ConsumerState<CommonFriendsPage> {
                     return const SizedBox.shrink();
                   }
                   final friend = items[index - 1];
-                  return _CommonFriendTile(
+                  return FriendTile(
                     user: friend,
                     onTap: () => openUserProfileFromBangumi(context, friend),
                   );
@@ -203,84 +194,4 @@ class _CommonFriendsPageState extends ConsumerState<CommonFriendsPage> {
       ),
     );
   }
-}
-
-class _CommonFriendTile extends StatelessWidget {
-  const _CommonFriendTile({required this.user, required this.onTap});
-
-  final BangumiUser user;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 10),
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      leading: CircleAvatar(
-        radius: 24,
-        backgroundImage: user.avatarUrl.isEmpty
-            ? null
-            : boundedAvatarProvider(context, user.avatarUrl, diameter: 48),
-        child: user.avatarUrl.isEmpty
-            ? Text(user.displayName.characters.first.toUpperCase())
-            : null,
-      ),
-      title: Text(
-        user.displayName,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        '@${user.username}${user.sign.isEmpty ? '' : '\n${user.sign}'}',
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: const AnimeIcon(Icons.chevron_right_rounded),
-      onTap: onTap,
-    ),
-  );
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.title, required this.message});
-
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      AnimeIcon(
-        Icons.people_outline_rounded,
-        size: 42,
-        color: Theme.of(context).colorScheme.outline,
-      ),
-      const SizedBox(height: 10),
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 6),
-      Text(message, textAlign: TextAlign.center),
-    ],
-  );
-}
-
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      Text(message, textAlign: TextAlign.center),
-      const SizedBox(height: 12),
-      FilledButton.icon(
-        onPressed: onRetry,
-        icon: const AnimeIcon(Icons.refresh_rounded),
-        label: const Text('重试'),
-      ),
-    ],
-  );
 }

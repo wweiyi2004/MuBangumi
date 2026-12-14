@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 import '../../models/community_models.dart';
-import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
 typedef CommunityDraftData = ({String title, String content});
@@ -40,23 +39,26 @@ abstract class CommunityDraftRepository {
   }
 }
 
-class CommunityDraftStore implements CommunityDraftRepository {
-  CommunityDraftStore({this.databasePath});
+class CommunityDraftStore extends PersonalSqliteStore
+    implements CommunityDraftRepository {
+  CommunityDraftStore({super.databasePath});
 
   static final shared = CommunityDraftStore();
-  final String? databasePath;
-  final _connection = SqliteConnection();
-  final _writes = SerialTaskQueue();
 
   @override
-  Future<CommunityDraftData?> load(String key) async {
-    return (await loadVersioned(key)).data;
-  }
+  String get databaseName => 'mubangumi_community_drafts.sqlite';
+
+  @override
+  int get databaseVersion => 2;
+
+  @override
+  Future<CommunityDraftData?> load(String key) async =>
+      (await loadVersioned(key)).data;
 
   @override
   Future<CommunityDraftSlot> loadVersioned(String key) async {
-    await _writes.done;
-    final (row, revision) = await _draftRow(await _open(), key);
+    await flushWrites();
+    final (row, revision) = await _draftRow(await openStoreDatabase(), key);
     return CommunityDraftSlot(
       revision: revision,
       data: row == null || row['deleted'] == 1
@@ -135,69 +137,45 @@ class CommunityDraftStore implements CommunityDraftRepository {
     String key,
     CommunityDraftData draft, {
     int? expectedRevision,
-  }) {
-    return _writes.run(
-      () async => (await _open()).transaction((txn) async {
-        final (row, revision) = await _draftRow(txn, key);
-        if (expectedRevision != null && expectedRevision != revision) {
-          throw const CommunityDraftConflict();
-        }
-        await txn.insert('draft', {
-          'draft_key': row?['draft_key'] ?? key,
-          'title': draft.title,
-          'content': draft.content,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-          'revision': ((row?['revision'] as int?) ?? 0) + 1,
-          'deleted': draft.title.isEmpty && draft.content.isEmpty ? 1 : 0,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-        return revision + 1;
-      }),
-    );
+  }) => runDbWrite(
+    (db) => db.transaction((txn) async {
+      final (row, revision) = await _draftRow(txn, key);
+      if (expectedRevision != null && expectedRevision != revision) {
+        throw const CommunityDraftConflict();
+      }
+      await txn.insert('draft', {
+        'draft_key': row?['draft_key'] ?? key,
+        'title': draft.title,
+        'content': draft.content,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+        'revision': ((row?['revision'] as int?) ?? 0) + 1,
+        'deleted': draft.title.isEmpty && draft.content.isEmpty ? 1 : 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return revision + 1;
+    }),
+  );
+
+  @override
+  Future<void> onUpgradeDatabase(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE draft ADD COLUMN revision INTEGER NOT NULL DEFAULT 1',
+      );
+      await db.execute(
+        'ALTER TABLE draft ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0',
+      );
+    }
   }
 
-  Future<String> databaseForBackup() async {
-    await _writes.done;
-    return (await _open()).path;
-  }
-
-  Future<Database> _open() => _connection.open(_create);
-
-  Future<Database> _create() async {
-    final factory = sqliteFactory;
-    return factory.openDatabase(
-      databasePath ??
-          await PersonalDatabasePaths.resolve(
-            'mubangumi_community_drafts.sqlite',
-          ),
-      options: OpenDatabaseOptions(
-        onConfigure: configurePersonalDatabase,
-        version: 2,
-        onUpgrade: (db, old, _) async {
-          if (old < 2) {
-            await db.execute(
-              'ALTER TABLE draft ADD COLUMN revision INTEGER NOT NULL DEFAULT 1',
-            );
-            await db.execute(
-              'ALTER TABLE draft ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0',
-            );
-          }
-        },
-        onCreate: (db, _) => db.execute('''
-          CREATE TABLE draft (
-            draft_key TEXT PRIMARY KEY NOT NULL,
-            title TEXT NOT NULL,
-            content TEXT NOT NULL,
-            updated_at INTEGER NOT NULL,
-            revision INTEGER NOT NULL DEFAULT 1,
-            deleted INTEGER NOT NULL DEFAULT 0
-          )
-        '''),
-      ),
-    );
-  }
-
-  Future<void> close() async {
-    await _writes.done;
-    await _connection.close();
-  }
+  @override
+  Future<void> onCreateDatabase(Database db, int _) => db.execute('''
+    CREATE TABLE draft (
+      draft_key TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 1,
+      deleted INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
 }

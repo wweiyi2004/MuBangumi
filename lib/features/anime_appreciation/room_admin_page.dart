@@ -1,18 +1,21 @@
-import '../../widgets/bounded_image.dart';
-import '../../core/theme/anime_icon.dart';
 import 'dart:async';
+
 import 'package:banjian_server/banjian_server.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/anime_icon.dart';
+import '../../core/theme/app_tokens.dart';
 import '../../state/theme_controller.dart';
+import '../../widgets/app_ui.dart';
 import '../../widgets/ascii_refresh.dart';
-import 'room_host.dart';
+import '../../widgets/bounded_image.dart';
 import 'room_comments_sheet.dart';
 import 'room_danmaku.dart';
+import 'room_host.dart';
 import 'room_status_chip.dart';
 import 'room_summary_view.dart';
-import '../../core/theme/app_tokens.dart';
 
 class RoomAdminPage extends ConsumerStatefulWidget {
   const RoomAdminPage({
@@ -33,13 +36,8 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
   List<Json> _rounds(Json? e) => ((e?['rounds'] as List?) ?? []).cast<Json>();
   Json? _current(Json? e) =>
       _rounds(e).where((r) => r['id'] == e?['current']).firstOrNull;
-  void _message(Object value) {
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(value.toString())));
-    }
-  }
+  void _message(Object value) =>
+      showSnackMessage(context, value, clearPrevious: false);
 
   Future<void> _load() async {
     final host = ref.read(roomHostProvider);
@@ -60,25 +58,8 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
     }
   }
 
-  Future<bool> _confirm(String title, String text) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(text),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('确定'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> _confirm(String title, String text) =>
+      showConfirmDialog(context, title: title, content: text);
   Future<void> _command(
     String action,
     Json data, {
@@ -102,31 +83,13 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
     await host.command(action, data);
   });
   Future<void> _name(bool create) async {
-    final host = ref.read(roomHostProvider),
-        expected = ref.read(roomHostProvider).event;
-    var text = create ? '今晚的番键会' : expected?['title'] as String? ?? '';
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(create ? '创建番键会' : '修改活动名称'),
-        content: TextFormField(
-          initialValue: text,
-          onChanged: (v) => text = v,
-          maxLength: 80,
-          autofocus: true,
-          onFieldSubmitted: (v) => Navigator.pop(context, v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+    final host = ref.read(roomHostProvider), expected = host.event;
+    final value = await showTextInputDialog(
+      context,
+      title: create ? '创建番键会' : '修改活动名称',
+      initialValue: create ? '今晚的番键会' : expected?['title'] as String? ?? '',
+      confirmLabel: '保存',
+      maxLength: 80,
     );
     if (value == null || value.isEmpty || !mounted) return;
     if (create) {
@@ -137,8 +100,7 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
   }
 
   Future<void> _export(String format) => _run(() async {
-    final host = ref.read(roomHostProvider),
-        event = ref.read(roomHostProvider).event;
+    final host = ref.read(roomHostProvider), event = host.event;
     if (event == null || host.api == null) return;
     final bytes = await host.api!.download(
       'export?event=${event['id']}&format=$format',
@@ -561,7 +523,7 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     subtitle: Text(
-                      _status(r['status']),
+                      RoomStatusChip.label(r['status']),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     trailing: r['status'] == 'waiting' && e?['ended'] != true
@@ -685,12 +647,6 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
         ),
     ],
   );
-  String _status(Object? value) => switch (value) {
-    'open' => '评分进行中',
-    'paused' => '已暂停',
-    'closed' => '已截止',
-    _ => '等待开始',
-  };
   Widget _pullableCenter(Widget child) => LayoutBuilder(
     builder: (context, box) => SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -742,39 +698,11 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          ClipRRect(
-                            borderRadius: AppRadius.small,
-                            child:
-                                (r['subject']['cover'] as String? ?? '').isEmpty
-                                ? Container(
-                                    width: 64,
-                                    height: 90,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primaryContainer,
-                                    child: const AnimeIcon(
-                                      Icons.movie_outlined,
-                                    ),
-                                  )
-                                : Image.network(
-                                    host.base!
-                                        .resolve(
-                                          '/cover/${r['subject']['cover']}',
-                                        )
-                                        .toString(),
-                                    width: 64,
-                                    height: 90,
-                                    cacheWidth: imageDecodeExtent(
-                                      64,
-                                      MediaQuery.devicePixelRatioOf(context),
-                                    ),
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => const SizedBox(
-                                      width: 64,
-                                      height: 90,
-                                      child: AnimeIcon(Icons.movie_outlined),
-                                    ),
-                                  ),
+                          RoomCoverThumb(
+                            base: host.base!,
+                            cover: r['subject']['cover'] as String? ?? '',
+                            width: 64,
+                            height: 90,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -1122,17 +1050,11 @@ class _RoomAdminPageState extends ConsumerState<RoomAdminPage> {
                                           const SizedBox(width: 10),
                                           Expanded(
                                             flex: 4,
-                                            child: Column(
-                                              children: [
-                                                Expanded(
-                                                  child: _currentPanel(
-                                                    host,
-                                                    e,
-                                                    r,
-                                                    chart: true,
-                                                  ),
-                                                ),
-                                              ],
+                                            child: _currentPanel(
+                                              host,
+                                              e,
+                                              r,
+                                              chart: true,
                                             ),
                                           ),
                                           const SizedBox(width: 10),

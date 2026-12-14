@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/storage/community_draft_store.dart';
-import 'package:mubangumi/widgets/community_composer.dart';
+import 'package:mubangumi/features/community/presentation/community_composer.dart';
 import 'package:mubangumi/models/community_topic_submission.dart';
 
 void main() {

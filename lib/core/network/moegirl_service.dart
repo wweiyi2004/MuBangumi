@@ -3,6 +3,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import '../../models/bangumi_models.dart';
+import '../json_parse.dart';
 import '../storage/community_cache.dart';
 import 'bangumi_user_agent.dart';
 
@@ -24,18 +25,15 @@ class MoegirlEntry {
   final List<MoegirlSection> sections;
 
   factory MoegirlEntry.fromJson(Map<String, dynamic> json) => MoegirlEntry(
-    pageId: _asInt(json['page_id']),
-    title: json['title']?.toString() ?? '',
-    extract: json['extract']?.toString() ?? '',
-    url: json['url']?.toString() ?? '',
-    revisionId: _asInt(json['revision_id']),
-    sections: json['sections'] is List
-        ? [
-            for (final section in json['sections'] as List)
-              if (section is Map)
-                MoegirlSection.fromJson(Map<String, dynamic>.from(section)),
-          ]
-        : const [],
+    pageId: jsonInt(json['page_id']),
+    title: jsonString(json['title'], trim: false),
+    extract: jsonString(json['extract'], trim: false),
+    url: jsonString(json['url'], trim: false),
+    revisionId: jsonInt(json['revision_id']),
+    sections: [
+      for (final section in jsonMapList(json['sections']))
+        MoegirlSection.fromJson(section),
+    ],
   );
 
   Map<String, dynamic> toJson() => {
@@ -60,9 +58,9 @@ class MoegirlSection {
   final int level;
 
   factory MoegirlSection.fromJson(Map<String, dynamic> json) => MoegirlSection(
-    title: json['title']?.toString() ?? '',
-    body: json['body']?.toString() ?? '',
-    level: _asInt(json['level']).clamp(2, 6),
+    title: jsonString(json['title'], trim: false),
+    body: jsonString(json['body'], trim: false),
+    level: jsonInt(json['level']).clamp(2, 6),
   );
 
   Map<String, dynamic> toJson() => {
@@ -121,7 +119,7 @@ class MoegirlService {
     final fingerprint = titles.join('\n');
     if (!forceRefresh) {
       final cached = await _readCache(subject.id, fingerprint);
-      if (cached != null) return cached.entry;
+      if (cached != null) return cached.$1;
     }
 
     final exact = await _requestPages({
@@ -178,11 +176,16 @@ class MoegirlService {
     'explaintext': 1,
   };
 
-  Future<_ApiPages> _requestPages(
+  Future<({List<_MoegirlCandidate> pages, List<String> redirectedTitles})>
+  _requestPages(
     Map<String, dynamic> query, {
     bool optional = false,
     int attempt = 0,
   }) async {
+    const empty = (
+      pages: <_MoegirlCandidate>[],
+      redirectedTitles: <String>[],
+    );
     try {
       final response = await _dio.get<dynamic>(
         '/api.php',
@@ -191,40 +194,28 @@ class MoegirlService {
       if ((response.statusCode ?? 500) >= 400) {
         throw MoegirlException('萌娘百科请求失败（HTTP ${response.statusCode}）');
       }
-      final data = response.data;
-      if (data is! Map) {
-        throw const MoegirlException('萌娘百科返回了无法识别的数据');
-      }
-      final root = Map<String, dynamic>.from(data);
-      final error = root['error'];
-      if (error is Map) {
-        final code = error['code']?.toString() ?? '';
-        if (optional && code == 'action-notallowed') {
-          return const _ApiPages();
+      final root = jsonMapOrNull(response.data);
+      if (root == null) throw const MoegirlException('萌娘百科返回了无法识别的数据');
+      final error = jsonMapOrNull(root['error']);
+      if (error != null) {
+        if (optional && jsonString(error['code']) == 'action-notallowed') {
+          return empty;
         }
-        final info = error['info']?.toString().trim() ?? '';
-        throw MoegirlException(info.isEmpty ? '萌娘百科接口暂时不可用' : info);
+        throw MoegirlException(
+          jsonString(error['info'], fallback: '萌娘百科接口暂时不可用'),
+        );
       }
-      final result = root['query'];
-      if (result is! Map) return const _ApiPages();
-      final resultMap = Map<String, dynamic>.from(result);
-      final pages = resultMap['pages'];
-      final redirects = resultMap['redirects'];
-      return _ApiPages(
-        pages: pages is List
-            ? [
-                for (final page in pages)
-                  if (page is Map)
-                    _MoegirlCandidate.fromApi(Map<String, dynamic>.from(page)),
-              ]
-            : const [],
-        redirectedTitles: redirects is List
-            ? [
-                for (final redirect in redirects)
-                  if (redirect is Map && redirect['to'] != null)
-                    redirect['to'].toString(),
-              ]
-            : const [],
+      final resultMap = jsonMapOrNull(root['query']);
+      if (resultMap == null) return empty;
+      return (
+        pages: [
+          for (final page in jsonMapList(resultMap['pages']))
+            _MoegirlCandidate.fromApi(page),
+        ],
+        redirectedTitles: [
+          for (final redirect in jsonMapList(resultMap['redirects']))
+            if (redirect['to'] != null) redirect['to'].toString(),
+        ],
       );
     } on MoegirlException {
       rethrow;
@@ -261,7 +252,7 @@ class MoegirlService {
   }
 
   MoegirlEntry? _selectEntry(
-    _ApiPages response,
+    ({List<_MoegirlCandidate> pages, List<String> redirectedTitles}) response,
     Subject subject, {
     required int minimumScore,
   }) {
@@ -325,7 +316,7 @@ class MoegirlService {
     return score;
   }
 
-  Future<_CachedEntry?> _readCache(int subjectId, String fingerprint) async {
+  Future<(MoegirlEntry?,)?> _readCache(int subjectId, String fingerprint) async {
     if (!cacheEnabled) return null;
     final json = await _cache.readJson(_cacheKey(subjectId));
     if (json == null ||
@@ -338,14 +329,14 @@ class MoegirlService {
     final rawEntry = json['entry'];
     final maxAge = rawEntry is Map ? _hitMaxAge : _missMaxAge;
     if (DateTime.now().difference(savedAt) > maxAge) return null;
-    if (rawEntry is! Map) return const _CachedEntry(null);
-    final entry = MoegirlEntry.fromJson(Map<String, dynamic>.from(rawEntry));
+    if (rawEntry is! Map) return const (null,);
+    final entry = MoegirlEntry.fromJson(jsonMap(rawEntry));
     if (entry.title.isEmpty ||
         (entry.extract.isEmpty && entry.sections.isEmpty) ||
         entry.url.isEmpty) {
       return null;
     }
-    return _CachedEntry(entry);
+    return (entry,);
   }
 
   Future<void> _writeCache(
@@ -365,13 +356,6 @@ class MoegirlService {
   static String _cacheKey(int subjectId) => 'moegirl_subject:$subjectId';
 }
 
-class _ApiPages {
-  const _ApiPages({this.pages = const [], this.redirectedTitles = const []});
-
-  final List<_MoegirlCandidate> pages;
-  final List<String> redirectedTitles;
-}
-
 class _MoegirlCandidate {
   const _MoegirlCandidate({
     required this.pageId,
@@ -385,26 +369,25 @@ class _MoegirlCandidate {
   });
 
   factory _MoegirlCandidate.fromApi(Map<String, dynamic> json) {
-    final pageProps = json['pageprops'];
-    final props = pageProps is Map
-        ? Map<String, dynamic>.from(pageProps)
-        : const <String, dynamic>{};
-    final title = json['title']?.toString().trim() ?? '';
-    final rawExtract = json['extract']?.toString() ?? '';
-    final parsedExtract = rawExtract.contains(RegExp(r'<h[2-6]\b'))
+    final props = jsonMap(json['pageprops']);
+    final title = jsonString(json['title']);
+    final rawExtract = jsonString(json['extract'], trim: false);
+    final parsed = rawExtract.contains(RegExp(r'<h[2-6]\b'))
         ? _parseNativeExtract(rawExtract)
-        : _ParsedExtract(intro: _stripHtml(rawExtract));
+        : (intro: _stripHtml(rawExtract), sections: const <MoegirlSection>[]);
+    final fullUrl = jsonString(json['fullurl']);
+    final pageId = jsonInt(json['pageid']);
     return _MoegirlCandidate(
-      pageId: _asInt(json['pageid']),
+      pageId: pageId,
       title: title,
-      extract: parsedExtract.intro,
-      sections: parsedExtract.sections,
-      url: json['fullurl']?.toString().trim().isNotEmpty == true
-          ? json['fullurl'].toString().trim()
+      extract: parsed.intro,
+      sections: parsed.sections,
+      url: fullUrl.isNotEmpty
+          ? fullUrl
           : Uri.https('zh.moegirl.org.cn', '/$title').toString(),
-      revisionId: _asInt(json['lastrevid']),
+      revisionId: jsonInt(json['lastrevid']),
       isDisambiguation: props.containsKey('disambiguation'),
-      isMissing: json.containsKey('missing') || _asInt(json['pageid']) <= 0,
+      isMissing: json.containsKey('missing') || pageId <= 0,
     );
   }
 
@@ -431,12 +414,6 @@ class _MoegirlCandidate {
     revisionId: revisionId,
     sections: sections,
   );
-}
-
-class _CachedEntry {
-  const _CachedEntry(this.entry);
-
-  final MoegirlEntry? entry;
 }
 
 List<String> _candidateTitles(Subject subject) {
@@ -475,13 +452,6 @@ bool _qualifierMatches(SubjectType type, String qualifier) {
   return allowed.any(qualifier.contains);
 }
 
-class _ParsedExtract {
-  const _ParsedExtract({required this.intro, this.sections = const []});
-
-  final String intro;
-  final List<MoegirlSection> sections;
-}
-
 /// Strips block-level HTML out of a heading-less extract, keeping paragraph
 /// breaks and decoding entity references (e.g. `&amp;`).
 String _stripHtml(String source) {
@@ -495,7 +465,9 @@ String _stripHtml(String source) {
   return _compactText(fragment.text ?? '');
 }
 
-_ParsedExtract _parseNativeExtract(String source) {
+({String intro, List<MoegirlSection> sections}) _parseNativeExtract(
+  String source,
+) {
   final fragment = html_parser.parseFragment(source);
   final intro = <String>[];
   final sections = <MoegirlSection>[];
@@ -532,10 +504,7 @@ _ParsedExtract _parseNativeExtract(String source) {
     }
   }
   flushSection();
-  return _ParsedExtract(
-    intro: _compactText(intro.join('\n\n')),
-    sections: sections,
-  );
+  return (intro: _compactText(intro.join('\n\n')), sections: sections);
 }
 
 String _nativeBlockText(Element element) {
@@ -587,9 +556,3 @@ String _compactText(String value) {
   if (runes.length <= 12000) return compact;
   return '${String.fromCharCodes(runes.take(12000)).trimRight()}…';
 }
-
-int _asInt(dynamic value) => switch (value) {
-  int number => number,
-  num number => number.toInt(),
-  _ => int.tryParse(value?.toString() ?? '') ?? 0,
-};

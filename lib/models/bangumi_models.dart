@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../core/json_parse.dart';
+
 enum SubjectType {
   book(1, '书籍', '读'),
   anime(2, '动画', '看'),
@@ -574,61 +576,33 @@ class UserEpisodeCollection {
   );
 }
 
-Map<String, dynamic> _map(dynamic value) {
-  if (value is Map<String, dynamic>) return Map<String, dynamic>.from(value);
-  if (value is Map) {
-    return value.map((key, item) => MapEntry(key.toString(), item));
-  }
-  return <String, dynamic>{};
-}
-
-String _chineseNameFromInfobox(dynamic infobox) {
-  if (infobox is! List) return '';
-  for (final item in infobox) {
-    if (item is! Map || !const ['简体中文名', '中文名'].contains(item['key'])) continue;
-    final value = item['value'];
-    if (value is String && value.trim().isNotEmpty) return value.trim();
-    if (value is List) {
-      for (final entry in value) {
-        final name = entry is Map ? entry['v'] : entry;
-        if (name is String && name.trim().isNotEmpty) return name.trim();
-      }
-    }
-  }
-  return '';
-}
-
-String _officialSiteFromInfobox(dynamic infobox) {
-  if (infobox is! List) return '';
-  for (final item in infobox) {
-    if (item is! Map) continue;
-    final key = item['key']?.toString() ?? '';
-    if (key != '官方网站' && key != '官网' && key != 'Website' && key != '官方網站') {
-      continue;
-    }
-    final value = item['value'];
-    if (value is String && value.trim().isNotEmpty) return value.trim();
-    if (value is List) {
-      for (final entry in value) {
-        if (entry is Map) {
-          final v = entry['v']?.toString() ?? entry['value']?.toString() ?? '';
-          if (v.trim().isNotEmpty) return v.trim();
-        } else if (entry != null && entry.toString().trim().isNotEmpty) {
-          return entry.toString().trim();
-        }
-      }
-    }
-  }
-  return '';
-}
-
+Map<String, dynamic> _map(dynamic value) => jsonMap(value);
 String _string(dynamic value, {String fallback = ''}) =>
-    value == null || value.toString().isEmpty ? fallback : value.toString();
+    jsonString(value, fallback: fallback, trim: false);
+int _int(dynamic value, {int fallback = 0}) =>
+    jsonInt(value, fallback: fallback);
+double _double(dynamic value, {double fallback = 0}) =>
+    jsonDouble(value, fallback: fallback);
 
-int _int(dynamic value, {int fallback = 0}) => value is num
-    ? value.toInt()
-    : int.tryParse(value?.toString() ?? '') ?? fallback;
+String _infoboxValue(dynamic infobox, List<String> keys) {
+  if (infobox is! List) return '';
+  for (final item in infobox) {
+    if (item is! Map || !keys.contains(item['key']?.toString())) continue;
+    final value = item['value'];
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+    if (value is List) {
+      for (final entry in value) {
+        final raw = entry is Map ? (entry['v'] ?? entry['value']) : entry;
+        final text = raw?.toString().trim() ?? '';
+        if (text.isNotEmpty) return text;
+      }
+    }
+  }
+  return '';
+}
 
-double _double(dynamic value, {double fallback = 0}) => value is num
-    ? value.toDouble()
-    : double.tryParse(value?.toString() ?? '') ?? fallback;
+String _chineseNameFromInfobox(dynamic infobox) =>
+    _infoboxValue(infobox, const ['简体中文名', '中文名']);
+
+String _officialSiteFromInfobox(dynamic infobox) =>
+    _infoboxValue(infobox, const ['官方网站', '官网', 'Website', '官方網站']);

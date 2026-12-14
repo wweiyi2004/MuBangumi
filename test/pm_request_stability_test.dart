@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/website_identity.dart';
 import 'package:mubangumi/core/auth/website_session.dart';
 import 'package:mubangumi/core/network/pm_html_parser.dart';
-import 'package:mubangumi/core/network/pm_service.dart';
+import 'package:mubangumi/features/pm/data/pm_service.dart';
 import 'package:mubangumi/models/pm_models.dart';
-import 'package:mubangumi/state/pm_mailbox_controller.dart';
+import 'package:mubangumi/features/pm/application/pm_mailbox_controller.dart';
 
 const _mailbox = '<div class="pm-conversation-list"></div>';
 

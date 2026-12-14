@@ -1,49 +1,52 @@
-import '../core/theme/anime_icon.dart';
-import '../state/service_providers.dart';
-import '../navigation/app_destination.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../core/external_link.dart';
 import '../core/layout/app_layout.dart';
 import '../core/network/bangumi_support.dart';
-import '../core/network/netaba_api.dart';
 import '../core/network/moegirl_service.dart';
-import '../models/bangumi_models.dart';
-import '../models/episode_edit.dart';
-import '../features/subject_detail/application/subject_episode_loader.dart';
-import '../features/subject_detail/application/subject_supplement_controller.dart';
-import '../features/subject_detail/application/subject_friends_controller.dart';
+import '../core/network/netaba_api.dart';
+import '../core/sharing/share_content.dart';
+import '../core/theme/anime_icon.dart';
+import '../features/anime_scene/domain/anime_scene_match.dart';
+import '../features/anime_scene/presentation/scene_match_card.dart';
 import '../features/subject_detail/application/subject_comments_controller.dart';
+import '../features/subject_detail/application/subject_episode_loader.dart';
+import '../features/subject_detail/application/subject_friends_controller.dart';
+import '../features/subject_detail/application/subject_supplement_controller.dart';
 import '../features/subject_detail/presentation/subject_detail_header.dart';
-import '../features/subject_detail/presentation/subject_moegirl_panel.dart';
-import '../features/subject_detail/presentation/subject_rating_panel.dart';
-import '../features/subject_detail/presentation/subject_friends_panel.dart';
 import '../features/subject_detail/presentation/subject_episode_grid.dart';
 import '../features/subject_detail/presentation/subject_expandable_content.dart';
+import '../features/subject_detail/presentation/subject_friends_panel.dart';
 import '../features/subject_detail/presentation/subject_meta_sections.dart';
-
-import '../widgets/episode_undo_message.dart';
-import '../widgets/community_composer.dart';
+import '../features/subject_detail/presentation/subject_moegirl_panel.dart';
+import '../features/subject_detail/presentation/subject_rating_panel.dart';
+import '../models/bangumi_models.dart';
 import '../models/community_topic_submission.dart';
-import '../widgets/offline_status_banner.dart';
+import '../models/episode_edit.dart';
+import '../navigation/app_destination.dart';
+import '../state/service_providers.dart';
 import '../state/session_controller.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/collection_editor_sheet.dart';
+import '../features/community/presentation/community_composer.dart';
+import '../widgets/community_widgets.dart' show CollapsibleCommunityText;
+import '../widgets/content_share_sheet.dart';
 import '../widgets/episode_grid_sheet.dart';
+import '../widgets/episode_undo_message.dart';
 import '../widgets/mobile_subject_actions.dart';
+import '../widgets/offline_status_banner.dart';
 import '../widgets/score_history_chart.dart';
 import '../widgets/subject_widgets.dart';
-import '../widgets/content_share_sheet.dart';
-import '../widgets/community_widgets.dart' show CollapsibleCommunityText;
-import '../core/sharing/share_content.dart';
 import 'moegirl_detail_screen.dart';
 
 class SubjectDetailScreen extends ConsumerStatefulWidget {
-  const SubjectDetailScreen({super.key, required this.subject});
+  const SubjectDetailScreen({super.key, required this.subject, this.sceneMatch});
 
   final Subject subject;
+  final AnimeSceneMatch? sceneMatch;
 
   @override
   ConsumerState<SubjectDetailScreen> createState() =>
@@ -71,9 +74,8 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
         );
         return submission.confirmedId != null;
       },
-      inspectSubmission: () => launchUrl(
+      inspectSubmission: () => launchExternalLink(
         Uri.parse('https://bgm.tv/subject/${widget.subject.id}/board'),
-        mode: LaunchMode.externalApplication,
       ),
       draftKey: communityDraftKey(account, [
         'subject',
@@ -218,7 +220,7 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
     final uri = Uri.https('zh.moegirl.org.cn', '/Special:Search', {
       'search': subject.displayName,
     });
-    unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+    unawaited(launchExternalLink(uri));
   }
 
   @override
@@ -257,9 +259,8 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
             ),
             IconButton(
               tooltip: '在 Bangumi 打开',
-              onPressed: () => launchUrl(
+              onPressed: () => launchExternalLink(
                 Uri.parse('https://bgm.tv/subject/${subject.id}'),
-                mode: LaunchMode.externalApplication,
               ),
               icon: const AnimeIcon(Icons.open_in_new_rounded),
             ),
@@ -315,6 +316,13 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                           subjectType: subject.type,
                         ),
                       ),
+                      if (widget.sceneMatch case final match?) ...[
+                        SizedBox(height: sectionGap),
+                        SceneMatchCard(
+                          match: match,
+                          onPickAgain: () => Navigator.of(context).pop(true),
+                        ),
+                      ],
                       if (subject.score > 0 || subject.ratingTotal > 0) ...[
                         SizedBox(height: sectionGap),
                         SubjectRatingPanel(subject: subject),
@@ -373,11 +381,10 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                         onSearch: () => _openMoegirlSearch(subject),
                         onOpen: _content.moegirl.value == null
                             ? null
-                            : () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => MoegirlDetailScreen(
-                                    entry: _content.moegirl.value!,
-                                  ),
+                            : () => pushPage<void>(
+                                context,
+                                MoegirlDetailScreen(
+                                  entry: _content.moegirl.value!,
                                 ),
                               ),
                       ),
@@ -463,6 +470,7 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                         else
                           SubjectEpisodeGrid(
                             episodes: _visibleEpisodes,
+                            highlightedEpisodeId: _sceneEpisodeId,
                             episodeTypes: _episodeTypes,
                             updatingEpisodes: _updatingEpisodes,
                             enabled: collection != null && !busy,
@@ -488,13 +496,12 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                         ),
                         child: SubjectCharacterRail(
                           characters: _content.metadata.value.characters,
-                          onOpen: (character) => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => CharacterRoute(
-                                characterId: character.id,
-                                seedName: character.displayName,
-                                seedImageUrl: character.imageUrl,
-                              ),
+                          onOpen: (character) => pushPage<void>(
+                            context,
+                            CharacterRoute(
+                              characterId: character.id,
+                              seedName: character.displayName,
+                              seedImageUrl: character.imageUrl,
                             ),
                           ),
                         ),
@@ -512,12 +519,11 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                           trailing: const AnimeIcon(
                             Icons.chevron_right_rounded,
                           ),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SubjectStaffRoute(
-                                subject: subject,
-                                seed: _content.metadata.value.persons,
-                              ),
+                          onTap: () => pushPage<void>(
+                            context,
+                            SubjectStaffRoute(
+                              subject: subject,
+                              seed: _content.metadata.value.persons,
                             ),
                           ),
                         ),
@@ -536,12 +542,9 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                         ),
                         child: SubjectRelatedRail(
                           subjects: _content.metadata.value.related,
-                          onOpen: (item) => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SubjectDetailScreen(
-                                subject: item.toSubject(),
-                              ),
-                            ),
+                          onOpen: (item) => pushPage<void>(
+                            context,
+                            SubjectDetailScreen(subject: item.toSubject()),
                           ),
                         ),
                       ),
@@ -577,11 +580,10 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                               style: TextButton.styleFrom(
                                 visualDensity: VisualDensity.compact,
                               ),
-                              onPressed: () => launchUrl(
+                              onPressed: () => launchExternalLink(
                                 Uri.parse(
                                   'https://bgm.tv/subject/${subject.id}/board',
                                 ),
-                                mode: LaunchMode.externalApplication,
                               ),
                               child: const Text('官网'),
                             ),
@@ -610,10 +612,9 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                               trailing: const AnimeIcon(
                                 Icons.chevron_right_rounded,
                               ),
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => TopicRoute(topic: topic),
-                                ),
+                              onTap: () => pushPage<void>(
+                                context,
+                                TopicRoute(topic: topic),
                               ),
                             );
                           },
@@ -643,11 +644,10 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
                           style: TextButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                           ),
-                          onPressed: () => launchUrl(
+                          onPressed: () => launchExternalLink(
                             Uri.parse(
                               'https://bgm.tv/subject/${subject.id}/comments',
                             ),
-                            mode: LaunchMode.externalApplication,
                           ),
                           child: const Text('官网'),
                         ),
@@ -717,6 +717,15 @@ class _SubjectDetailScreenState extends ConsumerState<SubjectDetailScreen> {
 
   List<Episode> get _visibleEpisodes =>
       BangumiSupport.filterEpisodesByType(_episodes, _episodeTypeFilter);
+
+  int? get _sceneEpisodeId {
+    final ordinal = widget.sceneMatch?.singleEpisode;
+    if (ordinal == null) return null;
+    final matches = _episodes.where(
+      (episode) => episode.type == 0 && episode.displayOrdinal == ordinal,
+    ).take(2).toList();
+    return matches.length == 1 ? matches.single.id : null;
+  }
 
   List<int> get _availableEpisodeTypes {
     final set = <int>{};

@@ -8,12 +8,13 @@
 lib/
 ├─ main.dart / app.dart    # 启动入口、ProviderScope 与登录阶段根路由
 ├─ core/                   # 基础设施：network、storage、auth、backup、insights、recommend、social、notifications、update、layout、theme、shortcuts、widget
-├─ features/               # 按业务域拆出的 domain / application / presentation
-│  ├─ auth/                # 凭据读写、令牌刷新与过期判定
+├─ features/               # 按业务组织，按需设置 domain / application / data / presentation
+│  ├─ auth/                # 凭据读写、令牌刷新、官网会话核验与 WebView
+│  ├─ anime_scene/         # 截图识番、候选匹配与画面裁剪
 │  ├─ collection/          # 收藏加载/编辑、数据合并、筛选领域、统计页与收藏页组件
 │  ├─ sync/                # 同步队列模型、上传调度、重试与网络恢复协调
-│  ├─ community/           # 社区展示与交互组件
-│  ├─ pm/                  # 私信邮箱、会话聊天、写信与共享输入组件
+│  ├─ community/           # 社区编辑器、草稿版本管理、发布回执与展示组件
+│  ├─ pm/                  # 私信联系人、收发箱、发送队列、网页请求与界面
 │  ├─ subject_detail/      # 章节、评论、好友与补充资料加载及展示区块
 │  ├─ schedule/            # 新番表搜索、季度选择、周表/列表与操作菜单
 │  ├─ discover/            # 发现页筛选与浏览组件
@@ -27,9 +28,16 @@ lib/
 └─ widgets/                # 跨页面复用通用组件
 ```
 
-**强制依赖约束**：
+### 修改功能时从哪里入手
+
+以私信为例，改聊天界面看 `features/pm/presentation/`，改收发、草稿与重试逻辑看 `application/`，改官网私信请求看 `data/pm_service.dart`。账号、官网会话和网络变化由 `pm_providers.dart` 监听，控制器只接收明确的事件。多个模块共同使用的 HTML 解析器、备份涉及的 SQLite 存储仍在 `core/`。
+
+页面只需要 API 或缓存时，直接导入 `state/app_providers.dart`。需要账号状态、登录或收藏操作时再使用 `state/session_controller.dart`。
+
+### 依赖约束
 - `lib/` 下不允许出现 import/export 循环依赖。
-- `lib/core/` 与 `lib/features/*/application/`、`domain/` 不得反向依赖 `screens/`、`widgets/` 或全局 `state/` 控制器。
+- 功能模块中的 `application/`、`data/` 和 `domain/` 不直接引用页面、展示组件、路由、全局状态或 Provider 装配文件。`domain/` 也不引用 `application/` 或 `data/`。
+- `core/` 不依赖顶层页面或组件。桌面小组件同步宿主对新番表和 RSS 控制器的两处依赖由架构检查单独列出。
 - 认证网络服务（`CommunityService`、`PmService`）由 `lib/state/service_providers.dart` 按 `ProviderContainer` 创建与释放，禁止退回全局静态单例。
 
 ## 2. 三个独立的凭据域
@@ -44,7 +52,7 @@ lib/
 
 ## 3. 离线优先与本地存储边界
 
-- **收藏与进度写入（幂等目标状态）**：`lib/core/storage/bangumi_sync_store.dart` 先落盘 SQLite 再乐观更新界面；由 `lib/features/sync/application/pending_sync_controller.dart` 负责合并最终意图、按账号校验与上传重试。
+- **收藏与进度写入**。点格子时 `CollectionEditor` 先更新界面，再通过 `BangumiSyncStore` 把目标状态写入 SQLite。入队失败时在原账号内回滚。保存成功后开放撤销，由 `PendingSyncController` 按账号补传并重试。
 - **网络恢复调度**：`lib/features/sync/application/network_recovery_controller.dart` 在前台合并 600ms 内的网络恢复事件，先补传待同步队列，再刷新收藏；断网或接口不可用时保留本地快照并显示保存时间。
 - **离线快照与完整性**：`SnapshotCache` / `CommunityCache` 对个人收藏快照与章节快照免除 30 天年龄淘汰，容量上限为 2,000 条 / 64 MiB JSON（单份收藏快照最多 4,000 项）。快照记录完整性标记（`complete` / `partial` / `unknown`），统计与导出不会将不完整快照误当成完整收藏。
 - **社区持久化缓存**：按账号命名空间隔离，切号或退出时只清理对应账号的可丢弃缓存，不删除草稿、新番表或待同步队列。
@@ -61,12 +69,16 @@ lib/
 
 ## 5. 核心重构后的模块入口速查
 
-| 领域 | 兼容入口 | 拆分后的核心协作模块 |
+| 领域 | 入口 | 相关模块 |
 | --- | --- | --- |
 | 会话与凭据 | `lib/state/session_controller.dart` | `features/auth/application/session_credentials.dart`、`features/sync/application/pending_sync_controller.dart`、`state/account_access_controller.dart` |
 | 收藏加载与编辑 | `lib/state/session_controller.dart` | `features/collection/application/collection_loader.dart`、`collection_editor.dart`、`domain/collection_reconciler.dart` |
 | 收藏页 | `lib/screens/library_page.dart` | `features/collection/domain/library_filtering.dart`（保留持久化枚举 `.name`）、`presentation/library_*.dart` |
 | 收藏统计与回顾 | `lib/screens/collection_stats_page.dart` | `features/collection/presentation/collection_stats_*.dart`（手账、图表、概览、年度、片段弹层、导出分享） |
-| 社区网络服务 | `lib/core/network/community_service.dart` | `lib/core/network/community/` 下 14 个子域协作者（账号、共享请求/错误、快照、目录、人物/角色收藏、日志、好友、提醒、小组/发帖、超展开/话题、时光机） |
-| 番剧详情与新番表 | `lib/screens/subject_detail_page.dart`、`schedule_page.dart` | `features/subject_detail/`、`features/schedule/` |
-| 站内私信 | `lib/screens/pm_page.dart`、`lib/core/network/pm_service.dart` | `features/pm/presentation/`、`core/storage/pm_draft_store.dart` |
+| 社区网络服务 | `lib/core/network/community_service.dart` | `core/network/community/` 下的内容、小组、社交、时间线和话题五个 part 文件 |
+| 社区编辑器 | `lib/features/community/presentation/community_composer.dart` | `application/community_draft_session.dart` 将同一份草稿的保存、回执和清理按版本串行执行 |
+| 发现 | `lib/screens/discover_page.dart` | `features/discover/domain/discover_filters.dart` 管理已应用条件，筛选面板只维护未确认的编辑值 |
+| 番剧详情与新番表 | `lib/screens/subject_detail_screen.dart`、`schedule_page.dart` | `features/subject_detail/`、`features/schedule/` |
+| 站内私信 | `lib/features/pm/presentation/pm_page.dart` | `features/pm/pm_providers.dart`、`features/pm/application/`、`core/storage/pm_draft_store.dart` |
+| 官网补充登录 | `lib/features/auth/presentation/website_login_screen.dart` | 同目录的 `community_web_screen.dart` 与 `state/account_access_controller.dart` |
+| 实验性功能 | `lib/screens/experimental_features_page.dart` | 番键会主持、选番和参与分别在 `features/anime_appreciation/` 下的 `room_host_page.dart`、`room_subject_picker.dart` 和 `room_participation_page.dart` |

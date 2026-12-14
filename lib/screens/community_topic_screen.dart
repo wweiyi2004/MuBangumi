@@ -1,29 +1,31 @@
-import 'dart:convert';
-import '../state/community_submission_controller.dart';
-import '../widgets/community_submission_card.dart';
-import '../widgets/content_loading.dart';
-import '../models/community_topic_submission.dart';
-import '../core/theme/anime_icon.dart';
-import '../state/service_providers.dart';
-import '../navigation/app_destination.dart';
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import '../widgets/social_chat_style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
-import '../core/storage/browsing_store.dart';
-import '../core/auth/website_identity.dart';
-import '../models/topic_reading_position.dart';
-import '../state/session_controller.dart';
 
+import '../core/auth/website_identity.dart';
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
+import '../core/storage/browsing_store.dart';
+import '../core/theme/anime_icon.dart';
 import '../models/community_models.dart';
+import '../models/community_topic_submission.dart';
+import '../models/topic_reading_position.dart';
+import '../navigation/app_destination.dart';
+import '../state/community_submission_controller.dart';
+import '../state/service_providers.dart';
+import '../state/session_controller.dart';
 import '../state/user_preferences_controller.dart';
-import '../widgets/community_composer.dart';
-import '../widgets/community_widgets.dart';
+import '../widgets/app_ui.dart';
+import '../features/community/presentation/community_composer.dart';
 import '../widgets/community_loading.dart';
-import 'website_login_screen.dart';
+import '../widgets/community_submission_card.dart';
+import '../widgets/community_widgets.dart';
+import '../widgets/content_loading.dart';
+import '../widgets/social_chat_style.dart';
+import '../features/auth/presentation/website_login_screen.dart';
 
 class CommunityTopicScreen extends ConsumerStatefulWidget {
   const CommunityTopicScreen({super.key, required this.topic, this.service});
@@ -278,7 +280,7 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
         _loading = false;
         _error = error is FormatException
             ? error.message
-            : error.toString().replaceFirst('Exception: ', '');
+            : cleanErrorMessage(error);
         _needsWebsiteRecovery =
             error is WebsiteAccessException && error.status.requiresLogin;
       });
@@ -295,9 +297,11 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       if (!mounted || requestId != _requestId || !_sameReadingAccount) return;
       if (index < 0) {
         _targetNavigationHandled = true;
-        ScaffoldMessenger.of(
+        showSnackMessage(
           context,
-        ).showSnackBar(const SnackBar(content: Text('未找到目标回复，可能已被删除或暂时不可见')));
+          '未找到目标回复，可能已被删除或暂时不可见',
+          clearPrevious: false,
+        );
       } else if (_itemScroll.isAttached) {
         _itemScroll.jumpTo(index: index + 1);
         _targetNavigationHandled = true;
@@ -311,16 +315,16 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       return;
     }
     if (!_service.isAuthenticated) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请先登录后再回复')));
+      showSnackMessage(context, '请先登录后再回复', clearPrevious: false);
       return;
     }
     final topicId = _service.resolveTopicId(widget.topic);
     if (topicId == null) {
-      ScaffoldMessenger.of(
+      showSnackMessage(
         context,
-      ).showSnackBar(const SnackBar(content: Text('无法识别话题编号，请返回列表重新打开该话题')));
+        '无法识别话题编号，请返回列表重新打开该话题',
+        clearPrevious: false,
+      );
       return;
     }
     // Top-level reply uses 0. Nested replies use the target post id.
@@ -419,11 +423,7 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       await _load(refresh: true);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
+      showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
     } finally {
       if (mounted) {
         setState(() => _reactionBusyPostIds.remove(post.id));
@@ -469,24 +469,13 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       return;
     }
     final account = _service.currentUsername;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除这条回复？'),
-        content: const Text('删除后无法恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '删除这条回复？',
+      content: '删除后无法恢复。',
+      confirmLabel: '删除',
     );
-    if (confirmed != true || !mounted || account != _service.currentUsername) {
+    if (!confirmed || !mounted || account != _service.currentUsername) {
       return;
     }
     setState(() => _mutationBusyPostIds.add(post.id));
@@ -497,16 +486,7 @@ class _CommunityTopicScreenState extends ConsumerState<CommunityTopicScreen> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error
-                  .toString()
-                  .replaceFirst('Exception: ', '')
-                  .replaceFirst('FormatException: ', ''),
-            ),
-          ),
-        );
+        showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
       }
     } finally {
       if (mounted) setState(() => _mutationBusyPostIds.remove(post.id));

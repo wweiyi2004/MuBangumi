@@ -10,12 +10,14 @@ class SubjectEpisodeGrid extends StatefulWidget {
     required this.updatingEpisodes,
     required this.enabled,
     required this.onTap,
+    this.highlightedEpisodeId,
   });
 
   final List<Episode> episodes;
   final Map<int, int> episodeTypes;
   final Set<int> updatingEpisodes;
   final bool enabled;
+  final int? highlightedEpisodeId;
   final void Function(Episode episode, bool watched) onTap;
 
   @override
@@ -63,7 +65,9 @@ class _EpisodeGridState extends State<SubjectEpisodeGrid> {
               children: [
                 for (final episode in widget.episodes.take(visibleCount))
                   Tooltip(
-                    message: episode.displayName,
+                    message: episode.id == widget.highlightedEpisodeId
+                        ? '截图对应 · ${episode.displayName}'
+                        : episode.displayName,
                     child: SizedBox(
                       width: cellW,
                       height: cellH,
@@ -77,6 +81,7 @@ class _EpisodeGridState extends State<SubjectEpisodeGrid> {
                                   ? () => widget.onTap(episode, true)
                                   : null,
                               style: FilledButton.styleFrom(
+                                side: _matchBorder(context, episode),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.compact,
                                 textStyle: TextStyle(
@@ -95,6 +100,7 @@ class _EpisodeGridState extends State<SubjectEpisodeGrid> {
                                   ? () => widget.onTap(episode, false)
                                   : null,
                               style: OutlinedButton.styleFrom(
+                                side: _matchBorder(context, episode),
                                 padding: EdgeInsets.zero,
                                 visualDensity: VisualDensity.compact,
                                 textStyle: TextStyle(
@@ -130,4 +136,9 @@ class _EpisodeGridState extends State<SubjectEpisodeGrid> {
       },
     );
   }
+
+  BorderSide? _matchBorder(BuildContext context, Episode episode) =>
+      episode.id == widget.highlightedEpisodeId
+      ? BorderSide(color: Theme.of(context).colorScheme.tertiary, width: 2)
+      : null;
 }

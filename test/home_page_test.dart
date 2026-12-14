@@ -1,8 +1,8 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'package:mubangumi/core/storage/browsing_store.dart';
 import 'support/memory_home_pins.dart';
-import 'support/ux_visuals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,7 +41,7 @@ void main() {
             child: AppRouteScope(
               resolve: AppRouter.resolve,
               child: MaterialApp(
-                theme: await uxTheme(tester, dark: false),
+                theme: AppTheme.light,
                 builder: (context, child) => RepaintBoundary(
                   key: _homeBoundary,
                   child: MediaQuery(
@@ -106,7 +106,6 @@ void main() {
         for (final title in ['新番表', '每日放送', '番会荐', '找新番']) {
           expect(find.text(title).hitTestable(), findsOneWidget);
         }
-        await captureUx(tester, _homeBoundary, 'home_shortcuts_phone_$scale');
         await tester.tap(find.text('新番表'));
         await tester.tap(find.text('找新番'));
         expect(scheduleOpens, 1);
@@ -144,7 +143,7 @@ void main() {
           child: AppRouteScope(
             resolve: AppRouter.resolve,
             child: MaterialApp(
-              theme: await uxTheme(tester, dark: false),
+              theme: AppTheme.light,
               builder: (context, child) =>
                   RepaintBoundary(key: _homeBoundary, child: child!),
               home: Scaffold(
@@ -189,7 +188,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      await captureUx(tester, _homeBoundary, 'home_shortcuts_desktop');
       final notify = find.byTooltip('电波提醒');
       final sync = find.byTooltip('同步收藏');
       final myQr = find.byTooltip('我的二维码');
@@ -242,7 +240,7 @@ void main() {
           child: AppRouteScope(
             resolve: AppRouter.resolve,
             child: MaterialApp(
-              theme: await uxTheme(tester, dark: false),
+              theme: AppTheme.light,
               builder: (context, child) =>
                   RepaintBoundary(key: _homeBoundary, child: child!),
               home: Scaffold(

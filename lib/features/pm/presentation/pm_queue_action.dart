@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/network/pm_service.dart';
+
 import '../../../state/service_providers.dart';
-import '../../../state/pm_send_queue_controller.dart';
+import '../data/pm_service.dart';
+import '../pm_providers.dart';
 import 'pm_send_queue_view.dart';
 
 class PmQueueAction extends ConsumerWidget {

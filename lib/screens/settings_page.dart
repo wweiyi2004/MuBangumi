@@ -1,31 +1,32 @@
-import '../core/theme/anime_icon.dart';
-import '../core/update/update_download.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../core/external_link.dart';
+import '../core/theme/anime_icon.dart';
 import '../core/theme/app_tokens.dart';
 import '../core/update/app_update_service.dart';
+import '../core/update/update_download.dart';
+import 'experimental_features_page.dart';
 import '../state/background_controller.dart';
+import '../state/custom_colors_controller.dart';
+import '../state/font_controller.dart';
 import '../state/session_controller.dart';
 import '../state/theme_controller.dart';
-import '../state/font_controller.dart';
-import '../widgets/font_settings_sheet.dart';
-import '../widgets/color_settings_sheet.dart';
-import '../state/custom_colors_controller.dart';
 import '../state/update_controller.dart';
 import '../state/website_session_controller.dart';
-import '../widgets/network_route_picker.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/color_settings_sheet.dart';
+import '../widgets/font_settings_sheet.dart';
 import '../widgets/github_release_dialog.dart';
+import '../widgets/network_route_picker.dart';
 import '../widgets/sync_issues_sheet.dart';
 import '../widgets/update_ready_dialog.dart';
-import 'background_settings_sheet.dart';
 import 'account_status_screen.dart';
+import 'background_settings_sheet.dart';
 import 'backup_page.dart';
 import 'config_transfer_page.dart';
 import 'feedback_page.dart';
 import 'watched_intake_page.dart';
-import '../features/anime_appreciation/room_pages.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -110,31 +111,21 @@ class SettingsPage extends ConsumerWidget {
                   title: const Text('加密配置迁移'),
                   subtitle: const Text('扫码同步外观、好友分组、新番表与 RSS'),
                   trailing: const AnimeIcon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ConfigTransferPage(),
-                    ),
-                  ),
+                  onTap: () => pushPage<void>(context, const ConfigTransferPage()),
                 ),
                 ListTile(
                   leading: const AnimeIcon(Icons.backup_outlined),
                   title: const Text('本地备份与导入'),
                   subtitle: const Text('保存与恢复新番表、偏好和可选草稿'),
                   trailing: const AnimeIcon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const BackupPage()),
-                  ),
+                  onTap: () => pushPage<void>(context, const BackupPage()),
                 ),
                 ListTile(
                   leading: const AnimeIcon(Icons.style_rounded),
                   title: const Text('搬进看过的番'),
                   subtitle: const Text('按片名搜索或一张张猜，核对后再同步'),
                   trailing: const AnimeIcon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const WatchedIntakePage(),
-                    ),
-                  ),
+                  onTap: () => pushPage<void>(context, const WatchedIntakePage()),
                 ),
               ],
             ),
@@ -219,11 +210,7 @@ class SettingsPage extends ConsumerWidget {
                   title: const Text('意见反馈'),
                   subtitle: const Text('告诉我们你遇到的问题或建议'),
                   trailing: const AnimeIcon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FeedbackPage(),
-                    ),
-                  ),
+                  onTap: () => pushPage<void>(context, const FeedbackPage()),
                 ),
               ],
             ),
@@ -235,11 +222,10 @@ class SettingsPage extends ConsumerWidget {
                   leading: const AnimeIcon(Icons.open_in_new_rounded),
                   title: const Text('打开 Bangumi 个人主页'),
                   trailing: const AnimeIcon(Icons.chevron_right_rounded),
-                  onTap: () => launchUrl(
+                  onTap: () => launchExternalLink(
                     Uri.parse(
                       'https://bgm.tv/user/${Uri.encodeComponent(user.username)}',
                     ),
-                    mode: LaunchMode.externalApplication,
                   ),
                 ),
               ],
@@ -251,11 +237,8 @@ class SettingsPage extends ConsumerWidget {
                   leading: const AnimeIcon(Icons.science_outlined),
                   title: const Text('实验性功能'),
                   trailing: const AnimeIcon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ExperimentalFeaturesPage(),
-                    ),
-                  ),
+                  onTap: () =>
+                      pushPage<void>(context, const ExperimentalFeaturesPage()),
                 ),
               ],
             ),
@@ -334,24 +317,13 @@ class SettingsPage extends ConsumerWidget {
   }
 
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('退出登录？'),
-        content: const Text('退出后需要重新登录，网站登录也会一并清除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('退出'),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '退出登录？',
+      content: '退出后需要重新登录，网站登录也会一并清除。',
+      confirmLabel: '退出',
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await ref.read(sessionProvider.notifier).signOut();
       await ref.read(websiteSessionProvider.notifier).reload();
     }
@@ -370,9 +342,7 @@ class _WebsiteSessionTile extends ConsumerWidget {
         user == null ? '尚未登录' : '@${user.username} · ${website.statusLabel}',
       ),
       trailing: const AnimeIcon(Icons.chevron_right_rounded),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const AccountStatusScreen()),
-      ),
+      onTap: () => pushPage<void>(context, const AccountStatusScreen()),
     );
   }
 }

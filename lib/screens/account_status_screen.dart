@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/account_access_controller.dart';
 import '../state/session_controller.dart';
 import '../state/website_session_controller.dart';
-import 'website_login_screen.dart';
+import '../features/auth/presentation/website_login_screen.dart';
 import '../widgets/account_content_preferences_tile.dart';
 import '../widgets/account_diagnostics_dialog.dart';
 

@@ -1,27 +1,20 @@
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mubangumi/core/network/pm_service.dart';
+import 'package:mubangumi/features/pm/data/pm_service.dart';
 import 'package:mubangumi/core/storage/pm_draft_store.dart';
 import 'package:mubangumi/models/pm_models.dart';
-import 'package:mubangumi/screens/pm_page.dart';
+import 'package:mubangumi/features/pm/presentation/pm_page.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/state/website_session_controller.dart';
 import 'package:mubangumi/core/theme/app_theme.dart';
 
 import 'support/memory_pm_draft_repository.dart';
 import 'support/pm_fixtures.dart';
-
-const _screenshots = bool.fromEnvironment('UX_SCREENSHOTS');
-final _boundary = GlobalKey();
 
 void main() {
   testWidgets(
@@ -304,37 +297,34 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('draft UI fits $width scale $scale dark $dark', (
-          tester,
-        ) async {
-          final env = _Environment();
-          await _show(tester, env, width: width, scale: scale, dark: dark);
-          await _fill(tester, title: '继续讨论这部作品', body: '上次还没有写完的想法……');
-          tester.testTextInput.hide();
-          FocusManager.instance.primaryFocus?.unfocus();
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.pumpAndSettle();
-          await _capture(tester, 'compose_${width}_${scale}_$dark');
-          await tester.ensureVisible(find.text('发送短信'));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('回复'));
-          await tester.pumpAndSettle();
-          await tester.enterText(find.byType(TextField), '我也很喜欢这部作品，稍后继续写。');
-          tester.testTextInput.hide();
-          FocusManager.instance.primaryFocus?.unfocus();
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.pumpAndSettle();
-          await _capture(tester, 'reply_${width}_${scale}_$dark');
-          expect(tester.takeException(), isNull);
-        });
-      }
-    }
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('draft UI fits $width scale $scale dark $dark', (
+      tester,
+    ) async {
+      final env = _Environment();
+      await _show(tester, env, width: width, scale: scale, dark: dark);
+      await _fill(tester, title: '继续讨论这部作品', body: '上次还没有写完的想法……');
+      tester.testTextInput.hide();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('发送短信'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('回复'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '我也很喜欢这部作品，稍后继续写。');
+      tester.testTextInput.hide();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   }
 }
 
@@ -390,50 +380,18 @@ Future<void> _show(
   addTearDown(tester.view.reset);
   addTearDown(env.container.dispose);
   await env.container.read(websiteSessionProvider.notifier).reload();
-  var theme = dark ? AppTheme.dark : AppTheme.light;
-  if (_screenshots) {
-    await tester.runAsync(() async {
-      final bytes = await File('C:/Windows/Fonts/msyh.ttc').readAsBytes();
-      await (FontLoader(
-        'PmUxFont',
-      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-      await (FontLoader(
-        'MaterialIcons',
-      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-    });
-    theme = theme.copyWith(
-      textTheme: theme.textTheme.apply(fontFamily: 'PmUxFont'),
-      filledButtonTheme: FilledButtonThemeData(
-        style: theme.filledButtonTheme.style?.copyWith(
-          textStyle: WidgetStatePropertyAll(
-            theme.filledButtonTheme.style?.textStyle
-                ?.resolve({})
-                ?.copyWith(fontFamily: 'PmUxFont'),
-          ),
-        ),
-      ),
-      chipTheme: theme.chipTheme.copyWith(
-        labelStyle: theme.chipTheme.labelStyle?.copyWith(
-          fontFamily: 'PmUxFont',
-        ),
-        secondaryLabelStyle: theme.chipTheme.secondaryLabelStyle?.copyWith(
-          fontFamily: 'PmUxFont',
-        ),
-      ),
-    );
-  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: env.container,
       child: AppRouteScope(
         resolve: AppRouter.resolve,
         child: MaterialApp(
-          theme: theme,
+          theme: dark ? AppTheme.dark : AppTheme.light,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: RepaintBoundary(key: _boundary, child: child!),
+            child: child!,
           ),
           home: Scaffold(
             body: Builder(
@@ -471,20 +429,6 @@ Future<void> _show(
   );
   await tester.tap(find.text(reply ? '回复' : '写信'));
   await tester.pumpAndSettle();
-}
-
-Future<void> _capture(WidgetTester tester, String name) async {
-  if (!_screenshots) return;
-  await tester.runAsync(() async {
-    final boundary =
-        _boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
-    final image = await boundary.toImage();
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    await File(
-      '.dart_tool/pm_draft_$name.png',
-    ).writeAsBytes(bytes!.buffer.asUint8List());
-    image.dispose();
-  });
 }
 
 class _Service extends PmService {

@@ -1,14 +1,17 @@
-import '../../../core/theme/anime_icon.dart';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/network/pm_service.dart';
+
+import '../../../core/theme/anime_icon.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../models/pm_models.dart';
 import '../../../models/pm_send_command.dart';
-import '../../../state/pm_send_queue_controller.dart';
+import '../application/pm_send_queue_controller.dart';
+import '../data/pm_service.dart';
+import '../pm_providers.dart';
 import 'pm_chat_widgets.dart';
-import '../../../core/theme/app_tokens.dart';
 
 class PmQueuedBubble extends StatelessWidget {
   const PmQueuedBubble({

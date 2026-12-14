@@ -4,8 +4,9 @@ import '../navigation/app_destination.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/json_parse.dart';
 import '../core/network/bangumi_support.dart';
-import '../state/session_controller.dart';
+import '../state/app_providers.dart';
 import '../widgets/subject_widgets.dart';
 import '../widgets/image_share_sheet.dart';
 import '../widgets/daily_broadcast_poster.dart';
@@ -52,7 +53,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }

@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'dart:io';
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
@@ -13,7 +14,6 @@ import 'package:mubangumi/models/bangumi_models.dart';
 import 'package:mubangumi/models/community_models.dart';
 import 'package:mubangumi/widgets/content_share_card.dart';
 import 'package:mubangumi/widgets/content_share_sheet.dart';
-import 'support/ux_visuals.dart';
 
 final _subject = Subject.fromJson({
   'id': 42,
@@ -277,7 +277,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final key = GlobalKey();
-      final theme = await uxTheme(tester, dark: true);
+      final theme = AppTheme.dark;
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
@@ -299,7 +299,6 @@ void main() {
       expect(find.byType(ContentImageActions), findsOneWidget);
       expect(find.text('发送到其他应用'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, key, 'share-image-actions-phone');
       await tester.tap(find.byTooltip('关闭图片分享'));
       await tester.pumpAndSettle();
       expect(find.byType(ContentImageActions), findsNothing);
@@ -349,7 +348,7 @@ void main() {
             )
           : subject;
       final key = GlobalKey();
-      final theme = await uxTheme(tester, dark: false);
+      final theme = AppTheme.light;
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
@@ -371,7 +370,6 @@ void main() {
       });
       expect(img.decodePng(bytes!)!.width, 1440);
       expect(FriendQr.decodePayloadFromImageBytes(bytes!), content.qrUrl);
-      await captureUx(tester, key, 'share-card-$variant');
     });
   }
 

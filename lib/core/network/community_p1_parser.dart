@@ -1,4 +1,5 @@
 import '../../models/community_models.dart';
+import '../json_parse.dart';
 import 'bangumi_endpoints.dart';
 
 class CommunityP1Parser {
@@ -22,63 +23,66 @@ class CommunityP1Parser {
     caseSensitive: false,
   );
 
-  List<CommunityTopic> parseGroupTopics(Map<String, dynamic> page) =>
-      _pageData(page)
-          .map((json) => _parseTopic(json, CommunityTopicKind.group))
-          .whereType<CommunityTopic>()
-          .toList();
-
-  List<CommunityTopic> parseSubjectTopics(Map<String, dynamic> page) =>
-      _pageData(page)
-          .map((json) => _parseTopic(json, CommunityTopicKind.subject))
-          .whereType<CommunityTopic>()
-          .toList();
-
-  List<CommunityTopic> parseRakuenTopics(
+  List<CommunityTopic> _parseTopics(
     Map<String, dynamic> page,
+    CommunityTopicKind kind,
   ) => _pageData(page)
-      .map((json) {
-        final kind = switch (_string(json['type'])) {
-          'group' => CommunityTopicKind.group,
-          'subject' => CommunityTopicKind.subject,
-          'episode' => CommunityTopicKind.episode,
-          'character' => CommunityTopicKind.character,
-          'person' => CommunityTopicKind.person,
-          _ => CommunityTopicKind.unknown,
-        };
-        if (kind.isDiscussion) return _parseTopic(json, kind);
-        final id = _integer(json['id']);
-        if (id <= 0 || kind == CommunityTopicKind.unknown) return null;
-        final episode = _map(json['episode']);
-        final subject = _map(json['subject']);
-        final title = episode == null
-            ? _subjectTitle(json)
-            : '${_episodeTypeName(_integer(episode['type']))}.${_number(_double(episode['sort']))} ${_subjectTitle(episode)}'
-                  .trim();
-        final path = kind == CommunityTopicKind.episode ? 'ep' : kind.name;
-        final rakuenPath = switch (kind) {
-          CommunityTopicKind.character => 'crt',
-          CommunityTopicKind.person => 'prsn',
-          _ => 'ep',
-        };
-        final updated = _dateTime(json['updatedAt']);
-        return CommunityTopic(
-          id: id,
-          kind: kind,
-          title: title,
-          url: 'https://bgm.tv/rakuen/topic/$rakuenPath/$id',
-          webUrl: 'https://bgm.tv/$path/$id',
-          sourceTitle: episode == null ? kind.label : _subjectTitle(subject),
-          sourceUrl: episode == null
-              ? 'https://bgm.tv/$path/$id'
-              : _subjectUrl(subject),
-          replyCount: _integer(episode?['comment'] ?? json['comment']),
-          updatedAt: updated,
-          updatedText: updated == null ? '' : _formatDateTime(updated),
-        );
-      })
+      .map((json) => _parseTopic(json, kind))
       .whereType<CommunityTopic>()
       .toList();
+
+  List<CommunityTopic> parseGroupTopics(Map<String, dynamic> page) =>
+      _parseTopics(page, CommunityTopicKind.group);
+
+  List<CommunityTopic> parseSubjectTopics(Map<String, dynamic> page) =>
+      _parseTopics(page, CommunityTopicKind.subject);
+
+  List<CommunityTopic> parseRakuenTopics(Map<String, dynamic> page) =>
+      _pageData(page)
+          .map((json) {
+            final kind = switch (jsonString(json['type'])) {
+              'group' => CommunityTopicKind.group,
+              'subject' => CommunityTopicKind.subject,
+              'episode' => CommunityTopicKind.episode,
+              'character' => CommunityTopicKind.character,
+              'person' => CommunityTopicKind.person,
+              _ => CommunityTopicKind.unknown,
+            };
+            if (kind.isDiscussion) return _parseTopic(json, kind);
+            final id = jsonInt(json['id']);
+            if (id <= 0 || kind == CommunityTopicKind.unknown) return null;
+            final episode = jsonMapOrNull(json['episode']);
+            final subject = jsonMapOrNull(json['subject']);
+            final title = episode == null
+                ? _subjectTitle(json)
+                : '${CommunityTimelineEpisode.formatLabel(jsonInt(episode['type']), jsonDouble(episode['sort']))} ${_subjectTitle(episode)}'
+                      .trim();
+            final path = kind == CommunityTopicKind.episode ? 'ep' : kind.name;
+            final rakuenPath = switch (kind) {
+              CommunityTopicKind.character => 'crt',
+              CommunityTopicKind.person => 'prsn',
+              _ => 'ep',
+            };
+            final updated = _dateTime(json['updatedAt']);
+            return CommunityTopic(
+              id: id,
+              kind: kind,
+              title: title,
+              url: 'https://bgm.tv/rakuen/topic/$rakuenPath/$id',
+              webUrl: 'https://bgm.tv/$path/$id',
+              sourceTitle: episode == null
+                  ? kind.label
+                  : _subjectTitle(subject),
+              sourceUrl: episode == null
+                  ? 'https://bgm.tv/$path/$id'
+                  : _subjectUrl(subject),
+              replyCount: jsonInt(episode?['comment'] ?? json['comment']),
+              updatedAt: updated,
+              updatedText: updated == null ? '' : _formatDateTime(updated),
+            );
+          })
+          .whereType<CommunityTopic>()
+          .toList();
 
   List<CommunityGroup> parseGroups(Map<String, dynamic> page) =>
       _pageData(page).map(_parseGroup).whereType<CommunityGroup>().toList();
@@ -92,36 +96,36 @@ class CommunityP1Parser {
   }) {
     final group = _parseGroup(json);
     if (group == null) throw const FormatException('小组数据不完整');
-    final membership = _map(json['membership']);
+    final membership = jsonMapOrNull(json['membership']);
     final role = CommunityGroupRole.fromApi(membership?['role']);
     final hasMembershipIdentity =
         membership != null &&
-        (_integer(membership['uid']) > 0 ||
+        (jsonInt(membership['uid']) > 0 ||
             _dateTime(membership['joinedAt']) != null);
     final recentTopics = topicsPage == null
         ? const <CommunityTopic>[]
         : parseGroupTopics(topicsPage)
               .map(
-                (topic) => CommunityTopic(
-                  id: topic.id,
-                  kind: topic.kind,
-                  title: topic.title,
-                  url: topic.url,
-                  webUrl: topic.webUrl,
+                (t) => CommunityTopic(
+                  id: t.id,
+                  kind: t.kind,
+                  title: t.title,
+                  url: t.url,
+                  webUrl: t.webUrl,
                   sourceTitle: group.name,
                   sourceUrl: group.url,
-                  author: topic.author,
-                  avatarUrl: topic.avatarUrl,
-                  replyCount: topic.replyCount,
-                  updatedText: topic.updatedText,
-                  updatedAt: topic.updatedAt,
+                  author: t.author,
+                  avatarUrl: t.avatarUrl,
+                  replyCount: t.replyCount,
+                  updatedText: t.updatedText,
+                  updatedAt: t.updatedAt,
                 ),
               )
               .toList();
     return CommunityGroupDetail(
       group: group,
-      description: _string(json['description']),
-      postCount: _integer(json['posts']),
+      description: jsonString(json['description']),
+      postCount: jsonInt(json['posts']),
       accessible: json['accessible'] != false,
       joinedAt: _dateTime(membership?['joinedAt']),
       membershipJoined:
@@ -140,7 +144,7 @@ class CommunityP1Parser {
   List<CommunityUser> parseMembers(Map<String, dynamic> page) {
     final seen = <int>{};
     return _pageData(page)
-        .map((json) => _parseUser(_map(json['user'])))
+        .map((json) => _parseUser(jsonMapOrNull(json['user'])))
         .whereType<CommunityUser>()
         .where((user) => seen.add(user.id))
         .toList();
@@ -151,9 +155,7 @@ class CommunityP1Parser {
     String? fallbackUsername,
     String? fallbackNickname,
     String? fallbackAvatarUrl,
-  }) => data
-      .map(_map)
-      .whereType<Map<String, dynamic>>()
+  }) => jsonMapList(data)
       .map(
         (json) => _parseTimelineItem(
           json,
@@ -165,31 +167,28 @@ class CommunityP1Parser {
       .whereType<CommunityTimelineItem>()
       .toList();
 
-  List<CommunityTimelineReply> parseTimelineReplies(List<dynamic> data) => data
-      .map(_map)
-      .whereType<Map<String, dynamic>>()
-      .map(_parseTimelineReply)
-      .whereType<CommunityTimelineReply>()
-      .toList();
+  List<CommunityTimelineReply> parseTimelineReplies(List<dynamic> data) =>
+      jsonMapList(data)
+          .map(_parseTimelineReply)
+          .whereType<CommunityTimelineReply>()
+          .toList();
 
   List<BangumiNotice> parseNotices(Map<String, dynamic> page) =>
       _pageData(page).map(_parseNotice).whereType<BangumiNotice>().toList();
 
   BangumiNotice? _parseNotice(Map<String, dynamic> json) {
-    final id = _integer(json['id']);
-    if (id <= 0) return null;
+    final id = jsonInt(json['id']);
     final createdAt = _dateTime(json['createdAt']);
-    if (createdAt == null) return null;
-    final sender = _parseUser(_map(json['sender']));
+    if (id <= 0 || createdAt == null) return null;
     return BangumiNotice(
       id: id,
-      title: _string(json['title']),
-      type: _integer(json['type']),
-      mainId: _integer(json['mainID']),
-      relatedId: _integer(json['relatedID']),
+      title: jsonString(json['title']),
+      type: jsonInt(json['type']),
+      mainId: jsonInt(json['mainID']),
+      relatedId: jsonInt(json['relatedID']),
       unread: json['unread'] == true,
       createdAt: createdAt,
-      sender: sender,
+      sender: _parseUser(jsonMapOrNull(json['sender'])),
     );
   }
 
@@ -197,26 +196,26 @@ class CommunityP1Parser {
     Map<String, dynamic> json,
     CommunityTopic topic,
   ) {
-    final source = topic.kind == CommunityTopicKind.group
-        ? _map(json['group'])
-        : _map(json['subject']);
+    final source = jsonMapOrNull(
+      topic.kind == CommunityTopicKind.group ? json['group'] : json['subject'],
+    );
     final sourceTitle = topic.kind == CommunityTopicKind.subject
         ? _subjectTitle(source)
-        : _string(source?['title']);
+        : jsonString(source?['title']);
     final sourceUrl = switch (topic.kind) {
       CommunityTopicKind.group => _groupUrl(source),
       CommunityTopicKind.subject => _subjectUrl(source),
       _ => topic.sourceUrl,
     };
     final posts = <CommunityPost>[];
-    final replies = _list(json['replies']);
+    final replies = jsonList(json['replies']);
     for (var floor = 0; floor < replies.length; floor++) {
-      final reply = _map(replies[floor]);
+      final reply = jsonMapOrNull(replies[floor]);
       if (reply == null) continue;
       posts.add(_parsePost(reply, floor: floor + 1, isOriginal: floor == 0));
-      final nested = _list(reply['replies']);
+      final nested = jsonList(reply['replies']);
       for (var index = 0; index < nested.length; index++) {
-        final child = _map(nested[index]);
+        final child = jsonMapOrNull(nested[index]);
         if (child == null) continue;
         posts.add(
           _parsePost(
@@ -225,13 +224,12 @@ class CommunityP1Parser {
             nestedFloor: index + 1,
             isNested: true,
             // P1 groups discussion children by the stored related/replyTo ID.
-            // https://github.com/bangumi/server-private/blob/master/lib/topic/post.ts
-            parentReplyId: _integer(reply['id']),
+            parentReplyId: jsonInt(reply['id']),
           ),
         );
       }
     }
-    final jsonTitle = _string(json['title']);
+    final jsonTitle = jsonString(json['title']);
     return CommunityTopicDetail(
       title: jsonTitle.isNotEmpty ? jsonTitle : topic.title,
       sourceTitle: sourceTitle.isNotEmpty ? sourceTitle : topic.sourceTitle,
@@ -254,17 +252,14 @@ class CommunityP1Parser {
           isNested: nestedFloor != null,
         ),
       );
-      final children = _list(
-        json['replies'],
-      ).map(_map).whereType<Map<String, dynamic>>();
       var index = 0;
-      for (final child in children) {
+      for (final child in jsonMapList(json['replies'])) {
         add(child, floor, nestedFloor: ++index);
       }
     }
 
     var floor = 0;
-    for (final json in data.map(_map).whereType<Map<String, dynamic>>()) {
+    for (final json in jsonMapList(data)) {
       add(json, ++floor);
     }
     return CommunityTopicDetail(
@@ -279,32 +274,27 @@ class CommunityP1Parser {
     Map<String, dynamic> json,
     CommunityTopicKind kind,
   ) {
-    final id = _integer(json['id']);
-    final title = _string(json['title']);
+    final id = jsonInt(json['id']);
+    final title = jsonString(json['title']);
     if (id <= 0 || title.isEmpty) return null;
-    final context = kind == CommunityTopicKind.group
-        ? _map(json['group'])
-        : _map(json['subject']);
-    final creator = _map(json['creator']);
-    final avatar = _map(creator?['avatar']);
+    final isGroup = kind == CommunityTopicKind.group;
+    final context = jsonMapOrNull(isGroup ? json['group'] : json['subject']);
+    final creator = jsonMapOrNull(json['creator']);
     final updatedAt = _dateTime(json['updatedAt']);
-    final sourceTitle = kind == CommunityTopicKind.subject
-        ? _subjectTitle(context)
-        : _string(context?['title']);
-    final kindName = kind == CommunityTopicKind.group ? 'group' : 'subject';
+    final kindName = isGroup ? 'group' : 'subject';
     return CommunityTopic(
       id: id,
       kind: kind,
       title: title,
       url: _baseUri.resolve('/rakuen/topic/$kindName/$id').toString(),
       webUrl: _baseUri.resolve('/$kindName/topic/$id').toString(),
-      sourceTitle: sourceTitle,
-      sourceUrl: kind == CommunityTopicKind.group
-          ? _groupUrl(context)
-          : _subjectUrl(context),
+      sourceTitle: isGroup
+          ? jsonString(context?['title'])
+          : _subjectTitle(context),
+      sourceUrl: isGroup ? _groupUrl(context) : _subjectUrl(context),
       author: _userName(creator),
-      avatarUrl: _string(avatar?['small']),
-      replyCount: _integer(json['replyCount']),
+      avatarUrl: jsonString(jsonMapOrNull(creator?['avatar'])?['small']),
+      replyCount: jsonInt(json['replyCount']),
       updatedText: updatedAt == null ? '' : _formatDateTime(updatedAt),
       updatedAt: updatedAt,
     );
@@ -318,46 +308,27 @@ class CommunityP1Parser {
     bool isNested = false,
     int? parentReplyId,
   }) {
-    final creator = _map(json['creator']);
-    final avatar = _map(creator?['avatar']);
-    final rawContent = _string(json['content']);
-    final images = <String>{
-      for (final match in _imageTag.allMatches(rawContent))
-        if (_absolute(match.group(1)).isNotEmpty) _absolute(match.group(1)),
-      for (final match in _htmlImage.allMatches(rawContent))
-        if (_absolute(match.group(1)).isNotEmpty) _absolute(match.group(1)),
-    }.toList();
+    final creator = jsonMapOrNull(json['creator']);
+    final rawContent = jsonString(json['content']);
     final createdAt = _dateTime(json['createdAt']);
     final floorText = nestedFloor == null ? '#$floor' : '#$floor-$nestedFloor';
     final meta = [
-      if (floorText.isNotEmpty) floorText,
+      floorText,
       if (createdAt != null) _formatDateTime(createdAt),
     ].join(' · ');
-    var body = rawContent
-        .replaceAll(_imageTag, '')
-        .replaceAll(_htmlImage, '')
-        .replaceAllMapped(_urlTag, (match) => match.group(1) ?? '')
-        .replaceAll(_formatTag, '')
-        .replaceAll('\r\n', '\n')
-        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-        .trim();
-    if (body.isEmpty && _integer(json['state']) != 0) {
+    var body = _plain(rawContent);
+    if (body.isEmpty && jsonInt(json['state']) != 0) {
       body = '（该回复已被删除或不可见）';
     }
-    final username = _string(creator?['username']);
+    final username = jsonString(creator?['username']);
     final target = json['replyTo'];
-    final int? replyTo;
-    if (json.containsKey('replyTo')) {
-      replyTo = target is int && target >= 0 ? target : null;
-    } else if (!isNested) {
-      replyTo = 0;
-    } else {
-      replyTo = parentReplyId != null && parentReplyId > 0
-          ? parentReplyId
-          : null;
-    }
+    final int? replyTo = json.containsKey('replyTo')
+        ? (target is int && target >= 0 ? target : null)
+        : !isNested
+        ? 0
+        : (parentReplyId != null && parentReplyId > 0 ? parentReplyId : null);
     return CommunityPost(
-      id: _string(json['id']),
+      id: jsonString(json['id']),
       author: _userName(creator),
       body: body,
       rawBody: rawContent,
@@ -366,47 +337,44 @@ class CommunityP1Parser {
           : _baseUri
                 .resolve('/user/${Uri.encodeComponent(username)}')
                 .toString(),
-      avatarUrl: _string(avatar?['small']),
+      avatarUrl: jsonString(jsonMapOrNull(creator?['avatar'])?['small']),
       meta: meta,
       createdAt: createdAt,
-      images: images,
+      images: _contentImages(rawContent),
       isOriginal: isOriginal,
       isNested: isNested,
       replyTo: replyTo,
       reactions: _parseReactions(json['reactions']),
-      canEdit: _integer(json['state']) == 0 && json['content'] is String,
+      canEdit: jsonInt(json['state']) == 0 && json['content'] is String,
     );
   }
 
-  List<CommunityReaction> _parseReactions(Object? value) =>
-      _list(value).map(_map).whereType<Map<String, dynamic>>().map((json) {
-        final reactionValue = _integer(json['value']);
-        final users = _list(json['users'])
-            .map(_map)
-            .whereType<Map<String, dynamic>>()
-            .map(_parseUser)
-            .whereType<CommunityUser>()
-            .toList();
-        return CommunityReaction(value: reactionValue, users: users);
-      }).toList();
+  List<CommunityReaction> _parseReactions(Object? value) => jsonMapList(value)
+      .map(
+        (json) => CommunityReaction(
+          value: jsonInt(json['value']),
+          users: jsonMapList(
+            json['users'],
+          ).map(_parseUser).whereType<CommunityUser>().toList(),
+        ),
+      )
+      .toList();
 
   CommunityGroup? _parseGroup(Map<String, dynamic> json) {
-    final slug = _string(json['name']);
-    final title = _string(json['title']);
+    final slug = jsonString(json['name']);
+    final title = jsonString(json['title']);
     if (slug.isEmpty || title.isEmpty) return null;
-    final icon = _map(json['icon']);
-    final members = _integer(json['members']);
+    final icon = jsonMapOrNull(json['icon']);
+    final members = jsonInt(json['members']);
     return CommunityGroup(
-      id: _integer(json['id']),
+      id: jsonInt(json['id']),
       slug: slug,
       name: title,
       url: _baseUri.resolve('/group/${Uri.encodeComponent(slug)}').toString(),
-      imageUrl: _string(icon?['large']).isNotEmpty
-          ? _string(icon?['large'])
-          : _string(icon?['small']),
+      imageUrl: _firstString(icon, const ['large', 'small']),
       memberText: members > 0 ? '$members 位成员' : '',
       memberCount: members,
-      topicCount: _integer(json['topics']),
+      topicCount: jsonInt(json['topics']),
       createdAt: _dateTime(json['createdAt']),
       nsfw: json['nsfw'] == true,
     );
@@ -414,17 +382,17 @@ class CommunityP1Parser {
 
   CommunityUser? _parseUser(Map<String, dynamic>? json) {
     if (json == null) return null;
-    final id = _integer(json['id']);
-    final username = _string(json['username']);
+    final id = jsonInt(json['id']);
+    final username = jsonString(json['username']);
     if (id <= 0 || username.isEmpty) return null;
-    final avatar = _map(json['avatar']);
     return CommunityUser(
       id: id,
       username: username,
-      nickname: _string(json['nickname']),
-      avatarUrl: _string(avatar?['large']).isNotEmpty
-          ? _string(avatar?['large'])
-          : _string(avatar?['small']),
+      nickname: jsonString(json['nickname']),
+      avatarUrl: _firstString(jsonMapOrNull(json['avatar']), const [
+        'large',
+        'small',
+      ]),
       joinedAt: _dateTime(json['joinedAt']),
     );
   }
@@ -436,9 +404,8 @@ class CommunityP1Parser {
     String? fallbackAvatarUrl,
   ) {
     final username = fallbackUsername?.trim() ?? '';
-    if (username.isEmpty) return null;
-    final uid = _integer(json['uid']);
-    if (uid <= 0) return null;
+    final uid = jsonInt(json['uid']);
+    if (username.isEmpty || uid <= 0) return null;
     final avatar = fallbackAvatarUrl?.trim() ?? '';
     return CommunityUser(
       id: uid,
@@ -456,11 +423,10 @@ class CommunityP1Parser {
     String? fallbackNickname,
     String? fallbackAvatarUrl,
   }) {
-    final id = _integer(json['id']);
+    final id = jsonInt(json['id']);
     final user =
-        _parseUser(_map(json['user'])) ??
-        // The own-timeline endpoint (/p1/users/{username}/timeline) omits the
-        // redundant user object and only reports `uid`.
+        _parseUser(jsonMapOrNull(json['user'])) ??
+        // Own-timeline endpoint omits the user object and only reports `uid`.
         _fallbackUser(
           json,
           fallbackUsername,
@@ -469,10 +435,10 @@ class CommunityP1Parser {
         );
     final createdAt = _dateTime(json['createdAt']);
     if (id <= 0 || user == null || createdAt == null) return null;
-    final cat = _integer(json['cat']);
-    final type = _integer(json['type']);
-    final memo = _map(json['memo']) ?? const <String, dynamic>{};
-    final source = _map(json['source']);
+    final cat = jsonInt(json['cat']);
+    final type = jsonInt(json['type']);
+    final memo = jsonMapOrNull(json['memo']) ?? const <String, dynamic>{};
+    final source = jsonMapOrNull(json['source']);
     final parsed = _timelineContent(cat, type, memo, json['batch'] == true);
     return CommunityTimelineItem(
       id: id,
@@ -481,10 +447,10 @@ class CommunityP1Parser {
       content: parsed.content,
       rawContent: parsed.rawContent,
       imageUrls: parsed.images,
-      replyCount: _integer(json['replies']),
+      replyCount: jsonInt(json['replies']),
       createdAt: createdAt,
-      sourceName: _string(source?['name']),
-      sourceUrl: _string(source?['url']),
+      sourceName: jsonString(source?['name']),
+      sourceUrl: jsonString(source?['url']),
       isStatus: cat == 5 && type == 1,
       progress: parsed.progress,
       targets: _timelineTargets(cat, memo),
@@ -498,19 +464,21 @@ class CommunityP1Parser {
   ) {
     final result = <CommunityTimelineTarget>[];
     void add(CommunityTimelineTargetKind kind, Map<String, dynamic>? data) {
-      final id = _integer(data?['id']);
+      final id = jsonInt(data?['id']);
       if (data == null || id <= 0) return;
-      final images = _map(data['images']);
       final title = kind == CommunityTimelineTargetKind.blog
-          ? _string(data['title'])
+          ? jsonString(data['title'])
           : _subjectTitle(data);
       result.add(
         CommunityTimelineTarget(
           kind: kind,
           id: id,
           title: title.isEmpty ? '#$id' : title,
-          imageUrl: _string(images?['small'] ?? images?['medium']),
-          subjectType: _integer(data['type']),
+          imageUrl: _firstString(jsonMapOrNull(data['images']), const [
+            'small',
+            'medium',
+          ]),
+          subjectType: jsonInt(data['type']),
         ),
       );
     }
@@ -518,21 +486,20 @@ class CommunityP1Parser {
     if (cat == 2) {
       add(
         CommunityTimelineTargetKind.subject,
-        _map(_map(memo['wiki'])?['subject']),
+        jsonMapOrNull(jsonMapOrNull(memo['wiki'])?['subject']),
       );
-    }
-    if (cat == 3) {
-      for (final item in _list(memo['subject']).map(_map)) {
-        add(CommunityTimelineTargetKind.subject, _map(item?['subject']));
+    } else if (cat == 3) {
+      for (final item in jsonMapList(memo['subject'])) {
+        add(CommunityTimelineTargetKind.subject, jsonMapOrNull(item['subject']));
       }
-    }
-    if (cat == 6) add(CommunityTimelineTargetKind.blog, _map(memo['blog']));
-    if (cat == 8) {
-      final mono = _map(memo['mono']);
-      for (final item in _list(mono?['characters']).map(_map)) {
+    } else if (cat == 6) {
+      add(CommunityTimelineTargetKind.blog, jsonMapOrNull(memo['blog']));
+    } else if (cat == 8) {
+      final mono = jsonMapOrNull(memo['mono']);
+      for (final item in jsonMapList(mono?['characters'])) {
         add(CommunityTimelineTargetKind.character, item);
       }
-      for (final item in _list(mono?['persons']).map(_map)) {
+      for (final item in jsonMapList(mono?['persons'])) {
         add(CommunityTimelineTargetKind.person, item);
       }
     }
@@ -543,47 +510,46 @@ class CommunityP1Parser {
     Map<String, dynamic> json, {
     String? fallbackUsername,
   }) {
-    final id = _integer(json['id']);
+    final id = jsonInt(json['id']);
     if (id <= 0) throw const FormatException('日志编号无效');
     final user =
-        _parseUser(_map(json['user'])) ??
+        _parseUser(jsonMapOrNull(json['user'])) ??
         CommunityUser(
-          id: _integer(json['uid']),
+          id: jsonInt(json['uid']),
           username: fallbackUsername ?? '',
           nickname: fallbackUsername ?? '',
         );
     return CommunityBlog(
       id: id,
-      title: _string(json['title']),
+      title: jsonString(json['title']),
       user: user,
-      content: _string(json['content']),
-      summary: _string(json['summary']),
-      tags: _list(
+      content: jsonString(json['content']),
+      summary: jsonString(json['summary']),
+      tags: jsonList(
         json['tags'],
-      ).map(_string).where((tag) => tag.isNotEmpty).toList(),
+      ).map(jsonString).where((tag) => tag.isNotEmpty).toList(),
       isPublic: json['public'] != false,
-      replyCount: _integer(json['replies']),
+      replyCount: jsonInt(json['replies']),
       createdAt: _dateTime(json['createdAt']),
       updatedAt: _dateTime(json['updatedAt']),
     );
   }
 
   CommunityTimelineReply? _parseTimelineReply(Map<String, dynamic> json) {
-    final id = _integer(json['id']);
-    final creatorId = _integer(json['creatorID']);
+    final id = jsonInt(json['id']);
+    final creatorId = jsonInt(json['creatorID']);
     final createdAt = _dateTime(json['createdAt']);
     if (id <= 0 || createdAt == null) return null;
     final user =
-        _parseUser(_map(json['user'])) ??
+        _parseUser(jsonMapOrNull(json['user'])) ??
         CommunityUser(
           id: creatorId,
           username: creatorId > 0 ? '$creatorId' : 'unknown',
           nickname: creatorId > 0 ? '用户 $creatorId' : '未知用户',
         );
-    final rawContent = _string(json['content']);
-    final images = _contentImages(rawContent);
+    final rawContent = jsonString(json['content']);
     var content = _plain(rawContent);
-    final isDeleted = _integer(json['state']) != 0 && content.isEmpty;
+    final isDeleted = jsonInt(json['state']) != 0 && content.isEmpty;
     if (isDeleted) content = '（该回复已被删除或不可见）';
     return CommunityTimelineReply(
       id: id,
@@ -592,11 +558,9 @@ class CommunityP1Parser {
       content: content,
       rawContent: rawContent,
       createdAt: createdAt,
-      relatedId: _integer(json['relatedID']),
-      imageUrls: images,
-      replies: _list(json['replies'])
-          .map(_map)
-          .whereType<Map<String, dynamic>>()
+      relatedId: jsonInt(json['relatedID']),
+      imageUrls: _contentImages(rawContent),
+      replies: jsonMapList(json['replies'])
           .map(_parseTimelineReply)
           .whereType<CommunityTimelineReply>()
           .toList(),
@@ -612,91 +576,63 @@ class CommunityP1Parser {
   ) {
     switch (cat) {
       case 1:
-        final daily = _map(memo['daily']) ?? memo;
-        final groups = _list(
-          daily['groups'],
-        ).map(_map).whereType<Map<String, dynamic>>();
-        final users = _list(
-          daily['users'],
-        ).map(_map).whereType<Map<String, dynamic>>();
-        final target = type == 2
-            ? users
-                  .map(_userName)
-                  .where((name) => name.isNotEmpty)
-                  .take(3)
-                  .join('、')
-            : groups
-                  .map((group) => _string(group['title']))
-                  .where((name) => name.isNotEmpty)
-                  .take(3)
-                  .join('、');
-        final action = switch (type) {
+        final daily = jsonMapOrNull(memo['daily']) ?? memo;
+        final target = (type == 2
+                ? jsonMapList(daily['users']).map(_userName)
+                : jsonMapList(daily['groups']).map((g) => jsonString(g['title'])))
+            .where((name) => name.isNotEmpty)
+            .take(3)
+            .join('、');
+        return _TimelineContent(switch (type) {
           1 => '注册成为了 Bangumi 成员',
           2 => '将 $target 加为了好友',
           3 => '加入了 $target 小组',
           4 => '创建了 $target 小组',
           _ => '进行了日常活动',
-        };
-        return _TimelineContent(action);
+        });
       case 2:
-        final wiki = _map(memo['wiki']) ?? memo;
-        final subject = _map(wiki['subject']);
-        final title = _subjectTitle(subject);
-        return _TimelineContent('添加或编辑了条目 $title');
+        final wiki = jsonMapOrNull(memo['wiki']) ?? memo;
+        return _TimelineContent(
+          '添加或编辑了条目 ${_subjectTitle(jsonMapOrNull(wiki['subject']))}',
+        );
       case 3:
-        final collections = _list(
-          memo['subject'],
-        ).map(_map).whereType<Map<String, dynamic>>().toList();
+        final collections = jsonMapList(memo['subject']);
         final subjects = collections
-            .map((item) => _map(item['subject']))
+            .map((item) => jsonMapOrNull(item['subject']))
             .whereType<Map<String, dynamic>>()
             .toList();
         final names = subjects
             .map(_subjectTitle)
             .where((name) => name.isNotEmpty);
-        final action =
-            const {
-              1: '想读',
-              2: '想看',
-              3: '想听',
-              4: '想玩',
-              5: '读过',
-              6: '看过',
-              7: '听过',
-              8: '玩过',
-              9: '在读',
-              10: '在看',
-              11: '在听',
-              12: '在玩',
-              13: '搁置了',
-              14: '抛弃了',
-            }[type] ??
-            '更新了收藏';
+        const actions = {
+          1: '想读', 2: '想看', 3: '想听', 4: '想玩',
+          5: '读过', 6: '看过', 7: '听过', 8: '玩过',
+          9: '在读', 10: '在看', 11: '在听', 12: '在玩',
+          13: '搁置了', 14: '抛弃了',
+        };
         final label = names.isEmpty
             ? '一个条目（详情暂不可用）'
             : batch
             ? '${names.take(3).join('、')} 等 ${subjects.length} 个条目'
             : names.first;
-        final first = collections.isEmpty ? null : collections.first;
-        final comment = _string(first?['comment']);
-        final images = subjects
-            .map((subject) => _map(subject['images']))
-            .whereType<Map<String, dynamic>>()
-            .map((images) => _string(images['small']))
-            .where((url) => url.isNotEmpty)
-            .take(5)
-            .toList();
         return _TimelineContent(
-          '$action $label',
-          content: comment,
-          images: images,
+          '${actions[type] ?? '更新了收藏'} $label',
+          content: collections.isEmpty
+              ? ''
+              : jsonString(collections.first['comment']),
+          images: subjects
+              .map((s) => jsonString(jsonMapOrNull(s['images'])?['small']))
+              .where((url) => url.isNotEmpty)
+              .take(5)
+              .toList(),
         );
       case 4:
-        final progress = _map(memo['progress']) ?? memo;
-        final batchProgress = _map(progress['batch']);
-        final single = _map(progress['single']);
+        final progress = jsonMapOrNull(memo['progress']) ?? memo;
+        final batchProgress = jsonMapOrNull(progress['batch']);
+        final single = jsonMapOrNull(progress['single']);
         final subject =
-            _map(batchProgress?['subject']) ?? _map(single?['subject']);
+            jsonMapOrNull(batchProgress?['subject']) ??
+            jsonMapOrNull(single?['subject']);
         final title = _subjectTitle(subject);
         final timelineProgress = _parseTimelineProgress(
           batchProgress: batchProgress,
@@ -704,9 +640,9 @@ class CommunityP1Parser {
           subject: subject,
         );
         if (batchProgress != null) {
-          final epsUpdate = _integer(batchProgress['epsUpdate']);
-          final volsUpdate = _integer(batchProgress['volsUpdate']);
-          final description = _integer(subject?['type']) == 1
+          final epsUpdate = jsonInt(batchProgress['epsUpdate']);
+          final volsUpdate = jsonInt(batchProgress['volsUpdate']);
+          final description = jsonInt(subject?['type']) == 1
               ? [
                   '读过 $title',
                   if (volsUpdate > 0) '第 $volsUpdate 卷',
@@ -716,18 +652,15 @@ class CommunityP1Parser {
           return _TimelineContent(description, progress: timelineProgress);
         }
         final action = const {1: '想看', 2: '看过', 3: '抛弃了'}[type] ?? '更新了';
-        final episode = timelineProgress?.episode;
-        final episodeLabel = episode == null
-            ? ''
-            : '${_episodeTypeName(episode.type)}.${_number(episode.sort)}';
+        final epLabel = timelineProgress?.episode?.shortLabel ?? '';
         return _TimelineContent(
-          '$action $title${episodeLabel.isEmpty ? '' : ' $episodeLabel'}',
+          '$action $title${epLabel.isEmpty ? '' : ' $epLabel'}',
           progress: timelineProgress,
         );
       case 5:
-        final status = _map(memo['status']) ?? memo;
+        final status = jsonMapOrNull(memo['status']) ?? memo;
         if (type == 1) {
-          final content = _string(status['tsukkomi']);
+          final content = jsonString(status['tsukkomi']);
           return _TimelineContent(
             '发表了吐槽',
             content: _plain(content),
@@ -735,52 +668,45 @@ class CommunityP1Parser {
           );
         }
         if (type == 0) {
-          return _TimelineContent('更新了签名', content: _string(status['sign']));
+          return _TimelineContent('更新了签名', content: jsonString(status['sign']));
         }
-        final nickname = _map(status['nickname']);
+        final nickname = jsonMapOrNull(status['nickname']);
         return _TimelineContent(
-          '从 ${_string(nickname?['before'])} 改名为 ${_string(nickname?['after'])}',
+          '从 ${jsonString(nickname?['before'])} 改名为 ${jsonString(nickname?['after'])}',
         );
       case 6:
-        final blog = _map(memo['blog']) ?? memo;
-        return _TimelineContent('发表了新日志 ${_string(blog['title'])}');
+        final blog = jsonMapOrNull(memo['blog']) ?? memo;
+        return _TimelineContent('发表了新日志 ${jsonString(blog['title'])}');
       case 7:
-        final index = _map(memo['index']) ?? memo;
+        final index = jsonMapOrNull(memo['index']) ?? memo;
         return _TimelineContent(
-          '${type == 0 ? '创建了' : '收藏了'}目录 ${_string(index['title'])}',
+          '${type == 0 ? '创建了' : '收藏了'}目录 ${jsonString(index['title'])}',
         );
       case 8:
-        final mono = _map(memo['mono']);
-        final characters = _list(
-          mono?['characters'],
-        ).map(_map).whereType<Map<String, dynamic>>().toList();
-        final persons = _list(
-          mono?['persons'],
-        ).map(_map).whereType<Map<String, dynamic>>().toList();
-        final targets = [...characters, ...persons];
-        final labels = <String>[];
-        for (final (kind, entries) in [('角色', characters), ('人物', persons)]) {
-          final names = entries
-              .map(_subjectTitle)
-              .where((name) => name.isNotEmpty)
-              .toList();
-          if (names.isNotEmpty) labels.add('$kind ${names.join('、')}');
-        }
+        final mono = jsonMapOrNull(memo['mono']);
+        final characters = jsonMapList(mono?['characters']);
+        final persons = jsonMapList(mono?['persons']);
+        final labels = [
+          for (final (kind, entries) in [('角色', characters), ('人物', persons)])
+            if (entries.map(_subjectTitle).where((n) => n.isNotEmpty).isNotEmpty)
+              '$kind ${entries.map(_subjectTitle).where((n) => n.isNotEmpty).join('、')}',
+        ];
         final action = type == 0 ? '创建了' : '收藏了';
         return _TimelineContent(
           labels.isEmpty
               ? '$action人物或角色（详情暂不可用）'
               : '$action${labels.join('、')}',
-          images: targets
-              .map((target) => _map(target['images']))
-              .whereType<Map<String, dynamic>>()
-              .map((images) {
-                for (final key in ['small', 'medium', 'large', 'grid']) {
-                  final url = _string(images[key]);
-                  if (url.isNotEmpty) return _absolute(url);
-                }
-                return '';
-              })
+          images: [...characters, ...persons]
+              .map(
+                (t) => _absolute(
+                  _firstString(jsonMapOrNull(t['images']), const [
+                    'small',
+                    'medium',
+                    'large',
+                    'grid',
+                  ]),
+                ),
+              )
               .where((url) => url.isNotEmpty)
               .take(5)
               .toList(),
@@ -804,46 +730,46 @@ class CommunityP1Parser {
     required Map<String, dynamic>? single,
     required Map<String, dynamic>? subject,
   }) {
-    final subjectId = _integer(subject?['id']);
+    final subjectId = jsonInt(subject?['id']);
     if (subjectId <= 0) return null;
-    final images = _map(subject?['images']);
-    final rating = _map(subject?['rating']);
-    final episodeJson = _map(single?['episode']);
+    final rating = jsonMapOrNull(subject?['rating']);
+    final episodeJson = jsonMapOrNull(single?['episode']);
     return CommunityTimelineProgress(
       subjectId: subjectId,
-      subjectName: _string(subject?['name']),
-      subjectNameCn: _string(subject?['nameCN']),
-      subjectType: _integer(subject?['type']),
-      imageUrl: _string(images?['small']).isNotEmpty
-          ? _string(images?['small'])
-          : _string(images?['common']),
-      score: _double(rating?['score']),
-      rank: _integer(rating?['rank']),
+      subjectName: jsonString(subject?['name']),
+      subjectNameCn: jsonString(subject?['nameCN']),
+      subjectType: jsonInt(subject?['type']),
+      imageUrl: _firstString(jsonMapOrNull(subject?['images']), const [
+        'small',
+        'common',
+      ]),
+      score: jsonDouble(rating?['score']),
+      rank: jsonInt(rating?['rank']),
       episode: episodeJson == null ? null : _parseTimelineEpisode(episodeJson),
       episodeProgress: batchProgress == null
           ? null
           : _nullablePositiveInteger(batchProgress['epsUpdate']),
-      episodeTotal: _string(batchProgress?['epsTotal']),
+      episodeTotal: jsonString(batchProgress?['epsTotal']),
       volumeProgress: batchProgress == null
           ? null
           : _nullablePositiveInteger(batchProgress['volsUpdate']),
-      volumeTotal: _string(batchProgress?['volsTotal']),
+      volumeTotal: jsonString(batchProgress?['volsTotal']),
     );
   }
 
   CommunityTimelineEpisode? _parseTimelineEpisode(
     Map<String, dynamic> episode,
   ) {
-    final id = _integer(episode['id']);
+    final id = jsonInt(episode['id']);
     if (id <= 0) return null;
     return CommunityTimelineEpisode(
       id: id,
-      subjectId: _integer(episode['subjectID']),
-      type: _integer(episode['type']),
-      sort: _double(episode['sort']),
-      name: _string(episode['name']),
-      nameCn: _string(episode['nameCN']),
-      airDate: _string(episode['airdate']),
+      subjectId: jsonInt(episode['subjectID']),
+      type: jsonInt(episode['type']),
+      sort: jsonDouble(episode['sort']),
+      name: jsonString(episode['name']),
+      nameCn: jsonString(episode['nameCN']),
+      airDate: jsonString(episode['airdate']),
     );
   }
 
@@ -855,83 +781,60 @@ class CommunityP1Parser {
   }.toList();
 
   int? _nullablePositiveInteger(Object? value) {
-    final number = _integer(value);
+    final number = jsonInt(value);
     return number > 0 ? number : null;
   }
 
-  String _episodeTypeName(int type) => switch (type) {
-    1 => 'SP',
-    2 => 'OP',
-    3 => 'ED',
-    4 => 'PV',
-    5 => 'MAD',
-    6 => 'OTHER',
-    _ => 'EP',
-  };
-
-  String _number(double value) => value == value.roundToDouble()
-      ? value.toInt().toString()
-      : value.toStringAsFixed(1);
-
   List<Map<String, dynamic>> _pageData(Map<String, dynamic> page) =>
-      _list(page['data']).map(_map).whereType<Map<String, dynamic>>().toList();
+      jsonMapList(page['data']);
 
-  String _subjectTitle(Map<String, dynamic>? subject) {
-    final nameCn = _string(subject?['nameCN']);
-    return nameCn.isNotEmpty ? nameCn : _string(subject?['name']);
+  String _firstString(Map<String, dynamic>? map, List<String> keys) {
+    if (map == null) return '';
+    for (final key in keys) {
+      final value = jsonString(map[key]);
+      if (value.isNotEmpty) return value;
+    }
+    return '';
   }
 
+  String _subjectTitle(Map<String, dynamic>? subject) =>
+      _firstString(subject, const ['nameCN', 'name']);
+
   String _groupUrl(Map<String, dynamic>? group) {
-    final slug = _string(group?['name']);
+    final slug = jsonString(group?['name']);
     return slug.isEmpty
         ? ''
         : _baseUri.resolve('/group/${Uri.encodeComponent(slug)}').toString();
   }
 
   String _subjectUrl(Map<String, dynamic>? subject) {
-    final id = _integer(subject?['id']);
+    final id = jsonInt(subject?['id']);
     return id <= 0 ? '' : _baseUri.resolve('/subject/$id').toString();
   }
 
-  String _userName(Map<String, dynamic>? creator) {
-    final nickname = _string(creator?['nickname']);
-    return nickname.isNotEmpty ? nickname : _string(creator?['username']);
-  }
+  String _userName(Map<String, dynamic>? creator) =>
+      _firstString(creator, const ['nickname', 'username']);
 
   DateTime? _dateTime(Object? value) {
-    final seconds = _integer(value);
-    if (seconds <= 0) return null;
-    return DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+    final seconds = jsonInt(value);
+    return seconds <= 0
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
   }
 
   String _formatDateTime(DateTime value) {
-    String two(int number) => number.toString().padLeft(2, '0');
-    final now = DateTime.now();
-    if (value.year == now.year) {
-      return '${two(value.month)}-${two(value.day)} ${two(value.hour)}:${two(value.minute)}';
-    }
-    return '${value.year}-${two(value.month)}-${two(value.day)}';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return value.year == DateTime.now().year
+        ? '${two(value.month)}-${two(value.day)} ${two(value.hour)}:${two(value.minute)}'
+        : '${value.year}-${two(value.month)}-${two(value.day)}';
   }
 
   String _absolute(String? value) {
-    if (value == null || value.trim().isEmpty) return '';
-    final url = value.trim();
+    final url = value?.trim() ?? '';
+    if (url.isEmpty) return '';
     if (url.startsWith('//')) return 'https:$url';
     return _baseUri.resolve(url).toString();
   }
-
-  Map<String, dynamic>? _map(Object? value) =>
-      value is Map ? Map<String, dynamic>.from(value) : null;
-
-  List<Object?> _list(Object? value) => value is List ? value : const [];
-
-  int _integer(Object? value) =>
-      value is num ? value.toInt() : int.tryParse(value?.toString() ?? '') ?? 0;
-
-  double _double(Object? value) =>
-      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
-
-  String _string(Object? value) => value?.toString().trim() ?? '';
 }
 
 class _TimelineContent {

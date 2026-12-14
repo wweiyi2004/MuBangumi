@@ -10,7 +10,7 @@ import '../state/service_providers.dart';
 import '../state/session_controller.dart';
 import '../state/website_session_controller.dart';
 import '../widgets/brand_mark.dart';
-import 'website_login_screen.dart';
+import '../features/auth/presentation/website_login_screen.dart';
 
 /// After a new login, confirm the API and website credentials before entering
 /// home. It looks like home preparation and only stops for a missing website

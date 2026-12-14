@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,6 @@ import 'package:mubangumi/widgets/image_share_sheet.dart';
 import 'package:mubangumi/widgets/score_comparison_chart.dart';
 import 'package:mubangumi/widgets/score_history_chart.dart';
 import 'package:mubangumi/widgets/swipe_tab_stack.dart';
-import 'support/ux_visuals.dart';
 
 final _points = [
   NetabaChartPoint(DateTime(2026, 1, 1), 7.9),
@@ -328,7 +328,7 @@ void main() {
         ProviderScope(
           overrides: [bangumiApiProvider.overrideWithValue(_CalendarApi())],
           child: MaterialApp(
-            theme: await uxTheme(tester, dark: false),
+            theme: AppTheme.light,
             builder: (context, child) =>
                 RepaintBoundary(key: key, child: child!),
             home: const CalendarPage(),
@@ -345,7 +345,6 @@ void main() {
       );
       expect(poster.subjects.map((s) => s.id), [21, 22, 23]);
       expect(find.text('星期二 · 每日放送'), findsWidgets);
-      await captureUx(tester, key, 'daily-broadcast-share');
       await tester.tap(find.text('保存图片'));
       await tester.runAsync(() async {
         for (var i = 0; i < 100 && picker.bytes == null; i++) {

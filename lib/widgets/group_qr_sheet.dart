@@ -1,14 +1,17 @@
-import 'brand_qr.dart';
-import '../core/sharing/image_export.dart';
-import 'package:path/path.dart' as path;
-import '../core/theme/anime_icon.dart';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as path;
 import 'package:share_plus/share_plus.dart';
+
+import '../core/sharing/image_export.dart';
 import '../core/social/community_qr.dart';
 import '../core/social/friend_qr_export.dart';
+import '../core/theme/anime_icon.dart';
 import '../models/community_models.dart';
+import 'app_ui.dart';
+import 'brand_qr.dart';
 
 Future<void> showGroupQr(BuildContext context, CommunityGroup group) async {
   final slug = group.slug.isNotEmpty
@@ -20,9 +23,7 @@ Future<void> showGroupQr(BuildContext context, CommunityGroup group) async {
   try {
     CommunityQr.groupUrl(slug);
   } on FormatException {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('小组地址无效，暂时无法生成二维码')));
+    showSnackMessage(context, '小组地址无效，暂时无法生成二维码', clearPrevious: false);
     return;
   }
   await showModalBottomSheet<void>(
@@ -46,6 +47,7 @@ class _GroupQrSheetState extends State<_GroupQrSheet> {
   bool _busy = false;
   String get _slug => widget.slug;
   String get _url => CommunityQr.groupUrl(_slug);
+
   Future<File?> _export() async {
     if (_busy) return null;
     setState(() => _busy = true);
@@ -58,14 +60,44 @@ class _GroupQrSheetState extends State<_GroupQrSheet> {
       );
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('二维码保存失败，请重试')));
+        showSnackMessage(context, '二维码保存失败，请重试', clearPrevious: false);
       }
       return null;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _save() async {
+    final file = await _export();
+    if (file == null || !mounted) return;
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final message = await ImageExport.save(
+          await file.readAsBytes(),
+          path.basename(file.path),
+        );
+        if (mounted && message != null) {
+          showSnackMessage(context, message, clearPrevious: false);
+        }
+      } catch (_) {
+        if (mounted) {
+          showSnackMessage(context, '保存到相册失败，请重试', clearPrevious: false);
+        }
+      }
+      return;
+    }
+    showSnackMessage(context, '已保存：${file.path}', clearPrevious: false);
+  }
+
+  Future<void> _share() async {
+    final file = await _export();
+    if (file == null || !mounted) return;
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'image/png')],
+      text: '${widget.group.name} · $_url',
+      sharePositionOrigin: sharePositionOriginOf(context),
+    );
   }
 
   @override
@@ -117,64 +149,19 @@ class _GroupQrSheetState extends State<_GroupQrSheet> {
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: _url));
                   if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(const SnackBar(content: Text('小组链接已复制')));
+                    showSnackMessage(context, '小组链接已复制', clearPrevious: false);
                   }
                 },
                 icon: const AnimeIcon(Icons.link),
                 label: const Text('复制链接'),
               ),
               OutlinedButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        final file = await _export();
-                        if (file != null && context.mounted) {
-                          if (Platform.isAndroid || Platform.isIOS) {
-                            try {
-                              final message = await ImageExport.save(
-                                await file.readAsBytes(),
-                                path.basename(file.path),
-                              );
-                              if (context.mounted && message != null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(message)),
-                                );
-                              }
-                            } catch (_) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('保存到相册失败，请重试')),
-                                );
-                              }
-                            }
-                            return;
-                          }
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('已保存：${file.path}')),
-                          );
-                        }
-                      },
+                onPressed: _busy ? null : _save,
                 icon: const AnimeIcon(Icons.download_outlined),
                 label: const Text('保存图片'),
               ),
               FilledButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        final file = await _export();
-                        if (file != null && context.mounted) {
-                          final box = context.findRenderObject() as RenderBox?;
-                          await Share.shareXFiles(
-                            [XFile(file.path, mimeType: 'image/png')],
-                            text: '${widget.group.name} · $_url',
-                            sharePositionOrigin: box == null
-                                ? null
-                                : box.localToGlobal(Offset.zero) & box.size,
-                          );
-                        }
-                      },
+                onPressed: _busy ? null : _share,
                 icon: const AnimeIcon(Icons.share_outlined),
                 label: const Text('分享'),
               ),

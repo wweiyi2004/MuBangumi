@@ -1,38 +1,28 @@
-import '../../../models/community_models.dart';
-import '../community_p1_parser.dart';
-import 'community_account.dart';
-import 'community_requests.dart';
-import 'community_snapshots.dart';
+part of '../community_service.dart';
 
-class CommunityGroups {
-  CommunityGroups({
-    required this._account,
-    required this._requests,
-    required this._snapshots,
-    required this._p1Parser,
-  });
-
-  final CommunityAccount _account;
-  final CommunityRequests _requests;
-  final CommunitySnapshots _snapshots;
-  final CommunityP1Parser _p1Parser;
-  int _groupMembershipRevision = 0;
+mixin _CommunityGroupsMixin on _CommunityServiceBase {
+  /// A website membership operation must not reuse a pre-operation API read.
+  void invalidateGroupMembership() {
+    _groupMembershipRevision++;
+    _jsonCache.removeWhere((key) => key.startsWith('/groups'));
+    _htmlCache.removeWhere((key) => key.contains('/group'));
+  }
 
   Future<CommunityPageResult<CommunityGroup>?> readCachedGroups(
     CommunityGroupMode mode,
     CommunityGroupSort sort,
   ) async {
-    if (mode.requiresLogin && !_account.isAuthenticated) return null;
-    final context = groupContext;
-    final json = await _snapshots.read(_groupCacheKey(mode, sort));
+    if (mode.requiresLogin && !isAuthenticated) return null;
+    final context = _groupContext;
+    final json = await _readSnapshot('groups:${mode.name}:${sort.name}');
     if (json == null ||
-        context != groupContext ||
-        (mode.requiresLogin && !_account.isAuthenticated)) {
+        context != _groupContext ||
+        (mode.requiresLogin && !isAuthenticated)) {
       return null;
     }
     return CommunityPageResult(
       data: _p1Parser.parseGroups(json),
-      total: communityPageTotal(json),
+      total: _communityPageTotal(json),
       rawCount: (json['data'] as List?)?.length ?? 0,
     );
   }
@@ -44,10 +34,10 @@ class CommunityGroups {
     int offset = 0,
     bool refresh = false,
   }) async {
-    if (mode.requiresLogin) _account.requireAuthentication();
-    final identity = _account.identityRevision;
-    final context = groupContext;
-    final json = await _requests.getJson(
+    if (mode.requiresLogin) _requireAuthentication();
+    final identity = _identityRevision;
+    final context = _groupContext;
+    final json = await _getJson(
       '/groups',
       query: {
         'mode': mode.name,
@@ -57,39 +47,39 @@ class CommunityGroups {
       },
       refresh: refresh,
     );
-    checkContext(context);
-    if (mode.requiresLogin) _account.requireAuthentication();
+    _checkGroupContext(context);
+    if (mode.requiresLogin) _requireAuthentication();
     if (offset == 0) {
-      await _snapshots.write(
-        _groupCacheKey(mode, sort),
+      await _writeSnapshot(
+        'groups:${mode.name}:${sort.name}',
         json,
         identity: identity,
         accountScoped: mode.requiresLogin,
       );
     }
-    checkContext(context);
-    if (mode.requiresLogin) _account.requireAuthentication();
+    _checkGroupContext(context);
+    if (mode.requiresLogin) _requireAuthentication();
     return CommunityPageResult(
       data: _p1Parser.parseGroups(json),
-      total: communityPageTotal(json),
+      total: _communityPageTotal(json),
       rawCount: (json['data'] as List?)?.length ?? 0,
     );
   }
 
   Future<CommunityGroupDetail?> readCachedGroupDetail(String slug) async {
-    final context = groupContext;
-    final bundle = await _snapshots.read('group:$slug');
-    if (bundle == null || context != groupContext) return null;
+    final context = _groupContext;
+    final bundle = await _readSnapshot('group:$slug');
+    if (bundle == null || context != _groupContext) return null;
     return _parseGroupBundle(bundle);
   }
 
   Future<CommunityGroupDetail> loadGroupPreview(String slug) async {
-    final context = groupContext;
-    final json = await _requests.getJson(
+    final context = _groupContext;
+    final json = await _getJson(
       '/groups/${Uri.encodeComponent(slug)}',
       refresh: true,
     );
-    checkContext(context);
+    _checkGroupContext(context);
     return _p1Parser.parseGroupDetail(json);
   }
 
@@ -99,16 +89,16 @@ class CommunityGroups {
     int limit = 20,
     bool refresh = false,
   }) async {
-    final context = groupContext;
-    final page = await _requests.getJson(
+    final context = _groupContext;
+    final page = await _getJson(
       '/groups/${Uri.encodeComponent(slug)}/topics',
       query: {'limit': limit.clamp(1, 100), 'offset': offset},
       refresh: refresh,
     );
-    checkContext(context);
+    _checkGroupContext(context);
     return CommunityPageResult(
       data: _p1Parser.parseGroupTopics(page),
-      total: communityPageTotal(page),
+      total: _communityPageTotal(page),
       rawCount: (page['data'] as List?)?.length ?? 0,
     );
   }
@@ -120,16 +110,16 @@ class CommunityGroups {
     int? role,
     bool refresh = false,
   }) async {
-    final context = groupContext;
-    final page = await _requests.getJson(
+    final context = _groupContext;
+    final page = await _getJson(
       '/groups/${Uri.encodeComponent(slug)}/members',
       query: {'limit': limit.clamp(1, 100), 'offset': offset, 'role': ?role},
       refresh: refresh,
     );
-    checkContext(context);
+    _checkGroupContext(context);
     return CommunityPageResult(
       data: _p1Parser.parseMembers(page),
-      total: communityPageTotal(page),
+      total: _communityPageTotal(page),
       rawCount: (page['data'] as List?)?.length ?? 0,
     );
   }
@@ -138,26 +128,27 @@ class CommunityGroups {
     String slug, {
     bool refresh = false,
   }) async {
-    final identity = _account.identityRevision;
-    final context = groupContext;
+    final identity = _identityRevision;
+    final context = _groupContext;
     final encoded = Uri.encodeComponent(slug);
     Future<Map<String, dynamic>?> optionalPage(
       String path,
       Map<String, dynamic> query,
     ) async {
       try {
-        final page = await _requests
-            .getJson(path, query: query, refresh: refresh)
-            .timeout(const Duration(seconds: 12));
-        if (page['data'] is! List) return null;
-        return page;
+        final page = await _getJson(
+          path,
+          query: query,
+          refresh: refresh,
+        ).timeout(const Duration(seconds: 12));
+        return page['data'] is List ? page : null;
       } catch (_) {
         return null;
       }
     }
 
     final values = await Future.wait([
-      _requests.getJson('/groups/$encoded', refresh: refresh),
+      _getJson('/groups/$encoded', refresh: refresh),
       optionalPage('/groups/$encoded/members', {
         'role': CommunityGroupRole.member.value,
         'limit': 20,
@@ -175,15 +166,16 @@ class CommunityGroups {
       }),
       optionalPage('/groups/$encoded/topics', const {'limit': 20, 'offset': 0}),
     ]);
-    checkContext(context);
-    final managementRows = <dynamic>[
-      ...(values[2]?['data'] as List? ?? const []),
-      ...(values[3]?['data'] as List? ?? const []),
-    ];
+    _checkGroupContext(context);
     final bundle = <String, dynamic>{
       'group': values[0],
       'members': values[1],
-      'moderators': {'data': managementRows},
+      'moderators': {
+        'data': [
+          ...jsonList(values[2]?['data']),
+          ...jsonList(values[3]?['data']),
+        ],
+      },
       'topics': values[4],
       'unavailable_sections': [
         if (values[1] == null) CommunityGroupSection.members.name,
@@ -192,56 +184,231 @@ class CommunityGroups {
         if (values[4] == null) CommunityGroupSection.topics.name,
       ],
     };
-    await _snapshots.write(
+    await _writeSnapshot(
       'group:$slug',
       bundle,
       identity: identity,
       accountScoped: true,
     );
-    checkContext(context);
+    _checkGroupContext(context);
     return _parseGroupBundle(bundle);
   }
 
-  (int, int, int) get groupContext => (
-    _account.identityRevision,
-    _groupMembershipRevision,
-    _account.contentRevision,
-  );
-  void checkContext((int, int, int) context) {
-    if (context != groupContext) {
-      throw const FormatException('账号或小组状态已变化，请刷新小组');
-    }
-  }
-
-  /// A website membership operation must not reuse a pre-operation API read.
-  void invalidateGroupMembership() {
-    _groupMembershipRevision++;
-    _requests.removeJsonWhere((key) => key.startsWith('/groups'));
-    _requests.removeHtmlWhere((key) => key.contains('/group'));
-  }
-
   CommunityGroupDetail _parseGroupBundle(Map<String, dynamic> bundle) {
-    final group = _map(bundle['group']);
+    final group = jsonMapOrNull(bundle['group']);
     if (group == null) throw const FormatException('小组缓存损坏');
+    final unavailable = jsonList(bundle['unavailable_sections']);
     return _p1Parser.parseGroupDetail(
       group,
-      membersPage: _map(bundle['members']),
-      moderatorsPage: _map(bundle['moderators']),
-      topicsPage: _map(bundle['topics']),
+      membersPage: jsonMapOrNull(bundle['members']),
+      moderatorsPage: jsonMapOrNull(bundle['moderators']),
+      topicsPage: jsonMapOrNull(bundle['topics']),
       unavailableSections: {
         for (final section in CommunityGroupSection.values)
-          if ((bundle['unavailable_sections'] as List?)?.contains(
-                section.name,
-              ) ==
-              true)
-            section,
+          if (unavailable.contains(section.name)) section,
       },
     );
   }
 
-  String _groupCacheKey(CommunityGroupMode mode, CommunityGroupSort sort) =>
-      'groups:${mode.name}:${sort.name}';
+  // --- Group topic publication ---
 
-  Map<String, dynamic>? _map(Object? value) =>
-      value is Map ? Map<String, dynamic>.from(value) : null;
+  Future<CommunityTopic> createGroupTopic({
+    required String slug,
+    required String title,
+    required String content,
+    required String turnstileToken,
+  }) async {
+    _requireAuthentication();
+    final identity = _identityRevision;
+    final trimmedTitle = title.trim();
+    final trimmedContent = content.trim();
+    if (trimmedTitle.isEmpty) throw const FormatException('标题不能为空');
+    if (trimmedContent.isEmpty) throw const FormatException('正文不能为空');
+    final token = _requireTurnstileToken(turnstileToken);
+    final encoded = Uri.encodeComponent(slug);
+    int? topicId;
+    try {
+      final result = await _writes.send(
+        'POST',
+        '/groups/$encoded/topics',
+        data: {
+          'title': trimmedTitle,
+          'content': trimmedContent,
+          'turnstileToken': token,
+        },
+      );
+      topicId = parseCreatedCommunityTopicId(result);
+      if (topicId == null) throw const CommunitySubmissionUncertain();
+    } on DioException catch (error) {
+      if (_isPrivateGroupError(error)) {
+        if (identity != _identityRevision) {
+          throw const FormatException('账号已变化，请重新发起讨论');
+        }
+        topicId = await _website.createGroupTopic(
+          slug: slug,
+          title: trimmedTitle,
+          content: trimmedContent,
+        );
+      } else if (_responseIsBangumiInternalError(error)) {
+        // A 500 can follow a committed write. Read-back cannot prove absence.
+        if (identity != _identityRevision) {
+          throw const FormatException('账号已变化，请重新发起讨论');
+        }
+        final existing = await _findExistingGroupTopic(
+          slug: slug,
+          title: trimmedTitle,
+          content: trimmedContent,
+        );
+        if (existing == null) {
+          throw const CommunitySubmissionUncertain(
+            '帖子可能已发布，请先核对结果；暂未找到记录不会自动重发',
+          );
+        }
+        topicId = existing.id;
+      } else if (error.response == null ||
+          (error.response?.statusCode ?? 0) >= 500) {
+        throw const CommunitySubmissionUncertain('提交结果暂未确认，请先核对结果，避免重复发送');
+      } else {
+        throw CommunitySubmissionRejected(communityPostErrorMessage(error));
+      }
+    }
+    _jsonCache.removeWhere(
+      (key) => key.contains('/groups/$encoded') || key.contains('/topics'),
+    );
+    return createdGroupTopic(slug: slug, title: trimmedTitle, id: topicId);
+  }
+
+  Future<CommunityTopic?> _findExistingGroupTopic({
+    required String slug,
+    required String title,
+    required String content,
+  }) async {
+    try {
+      return await findSubmittedGroupTopic(
+        slug: slug,
+        title: title,
+        content: content,
+        attemptedAt: DateTime.now().toUtc(),
+      );
+    } on FormatException catch (error) {
+      if (error.message.contains('账号已变化')) rethrow;
+      throw const CommunitySubmissionUncertain(
+        '发帖结果未知，暂时无法核对，请先查看已发表话题，避免重复发送',
+      );
+    } catch (_) {
+      throw const CommunitySubmissionUncertain(
+        '发帖结果未知，暂时无法核对，请先查看已发表话题，避免重复发送',
+      );
+    }
+  }
+
+  bool _responseIsBangumiInternalError(DioException error) {
+    if ((error.response?.statusCode ?? 0) < 500) return false;
+    final data = error.response?.data;
+    if (data is Map) {
+      return isBangumiInternalError(
+        data['message'] ?? data['error'] ?? data['description'] ?? '',
+      );
+    }
+    return data is String && isBangumiInternalError(data);
+  }
+
+  CommunityTopic createdGroupTopic({
+    required String slug,
+    required String title,
+    required int id,
+  }) => CommunityTopic(
+    id: id,
+    kind: CommunityTopicKind.group,
+    title: title,
+    url: 'https://bgm.tv/rakuen/topic/group/$id',
+    webUrl: 'https://bgm.tv/group/topic/$id',
+    sourceUrl: 'https://bgm.tv/group/${Uri.encodeComponent(slug)}',
+  );
+
+  /// Read-only reconciliation. A missing match is inconclusive (moderation,
+  /// indexing delay, or an older page), never permission to replay the POST.
+  Future<CommunityTopic?> findSubmittedGroupTopic({
+    required String slug,
+    required String title,
+    required String content,
+    required DateTime? attemptedAt,
+  }) async {
+    _requireAuthentication();
+    final identity = _identityRevision;
+    final username = _currentUsername;
+    if (username == null) throw const FormatException('请先确认当前账号');
+    void guard() {
+      if (identity != _identityRevision ||
+          !isAuthenticated ||
+          username != _currentUsername) {
+        throw const FormatException('账号已变化，请返回原账号核对发帖结果');
+      }
+    }
+
+    String normalize(String value) => value.replaceAll('\r\n', '\n').trim();
+    final (lower, upper) = _submissionMatchWindow(attemptedAt);
+    bool matches(Map value) {
+      final creator = value['creator'];
+      final seconds = value['createdAt'];
+      final created = seconds is num
+          ? DateTime.fromMillisecondsSinceEpoch(
+              (seconds * 1000).round(),
+              isUtc: true,
+            )
+          : null;
+      return creator is Map &&
+          creator['username']?.toString().toLowerCase() ==
+              username.toLowerCase() &&
+          value['title'] == title.trim() &&
+          created != null &&
+          !created.isBefore(lower) &&
+          !created.isAfter(upper);
+    }
+
+    final found = <int>{};
+    var inspected = 0;
+    for (var offset = 0; offset < 100; offset += 50) {
+      guard();
+      final page = await _getJson(
+        '/groups/-/topics',
+        query: {'mode': 'created', 'limit': 50, 'offset': offset},
+        refresh: true,
+      );
+      guard();
+      final rows = page['data'];
+      if (rows is! List) throw const FormatException('无法读取已发表话题，请稍后核对');
+      for (final row in rows.whereType<Map>()) {
+        final id = parseCreatedCommunityTopicId(row);
+        if (id == null || !matches(row)) continue;
+        if (++inspected > 5) return null;
+        final detail = await _getJson('/groups/-/topics/$id', refresh: true);
+        guard();
+        final group = detail['group'];
+        final replies = detail['replies'];
+        if (!matches(detail) ||
+            group is! Map ||
+            group['name'] != slug ||
+            replies is! List ||
+            replies.isEmpty ||
+            replies.first is! Map) {
+          continue;
+        }
+        final original = replies.first as Map;
+        final author = original['creator'];
+        if (author is Map &&
+            author['username']?.toString().toLowerCase() ==
+                username.toLowerCase() &&
+            original['content'] is String &&
+            normalize(original['content'] as String) == normalize(content)) {
+          found.add(id);
+        }
+      }
+      if (rows.length < 50) break;
+    }
+    guard();
+    return found.length == 1
+        ? createdGroupTopic(slug: slug, title: title.trim(), id: found.single)
+        : null;
+  }
 }

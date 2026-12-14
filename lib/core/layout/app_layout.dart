@@ -69,36 +69,3 @@ class AppLayout {
     return MediaQuery.textScalerOf(context).scale(12) > 18 ? 88 : 72;
   }
 }
-
-/// Scrollable page scaffold content with consistent max width + padding.
-class AppPageBody extends StatelessWidget {
-  const AppPageBody({
-    super.key,
-    required this.child,
-    this.maxWidth = 1220,
-    this.padding,
-    this.controller,
-    this.physics,
-  });
-
-  final Widget child;
-  final double maxWidth;
-  final EdgeInsets? padding;
-  final ScrollController? controller;
-  final ScrollPhysics? physics;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      controller: controller,
-      physics: physics ?? const AlwaysScrollableScrollPhysics(),
-      padding: padding ?? AppLayout.pageInsets(context),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: child,
-        ),
-      ),
-    );
-  }
-}

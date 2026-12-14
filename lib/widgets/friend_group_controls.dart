@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/theme/anime_icon.dart';
 import '../state/friend_groups_controller.dart';
 import '../state/session_controller.dart';
-import '../core/theme/anime_icon.dart';
+import 'app_ui.dart';
 
 Future<void> showFriendGroupManager(BuildContext context, int ownerId) =>
     showModalBottomSheet<void>(
@@ -15,49 +17,31 @@ Future<void> showFriendGroupManager(BuildContext context, int ownerId) =>
 class FriendGroupManager extends ConsumerWidget {
   const FriendGroupManager({super.key, required this.ownerId});
   final int ownerId;
+
   bool _current(WidgetRef ref) => ref.read(sessionProvider).user?.id == ownerId;
+
   Future<void> _rename(
     BuildContext context,
     WidgetRef ref,
     String? id,
     String name,
   ) async {
-    final field = TextEditingController(text: name);
     try {
-      final value = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(id == null ? '新建本地分组' : '重命名分组'),
-          content: TextField(
-            controller: field,
-            maxLength: 24,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: '分组名称'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, field.text),
-              child: const Text('保存'),
-            ),
-          ],
-        ),
+      final value = await showTextInputDialog(
+        context,
+        title: id == null ? '新建本地分组' : '重命名分组',
+        initialValue: name,
+        labelText: '分组名称',
+        confirmLabel: '保存',
+        maxLength: 24,
+        trim: false,
       );
       if (value == null || !context.mounted || !_current(ref)) return;
       await ref
           .read(friendGroupsProvider(ownerId).notifier)
           .edit((g) => g.rename(id, value));
     } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
-      }
-    } finally {
-      field.dispose();
+      if (context.mounted) showSnackMessage(context, error, clearPrevious: false);
     }
   }
 
@@ -97,35 +81,20 @@ class FriendGroupManager extends ConsumerWidget {
                     tooltip: '删除分组',
                     icon: const AnimeIcon(Icons.delete_outline_rounded),
                     onPressed: () async {
-                      final yes = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('删除本地分组？'),
-                          content: Text('“${group.value}”中的好友将回到未分组。'),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: const Text('取消'),
-                            ),
-                            FilledButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('删除分组'),
-                            ),
-                          ],
-                        ),
+                      final yes = await showConfirmDialog(
+                        context,
+                        title: '删除本地分组？',
+                        content: '“${group.value}”中的好友将回到未分组。',
+                        confirmLabel: '删除分组',
                       );
-                      if (yes != true || !context.mounted || !_current(ref)) {
-                        return;
-                      }
+                      if (!yes || !context.mounted || !_current(ref)) return;
                       try {
                         await ref
                             .read(friendGroupsProvider(ownerId).notifier)
                             .edit((g) => g.remove(group.key));
                       } catch (error) {
                         if (context.mounted) {
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text('$error')));
+                          showSnackMessage(context, error, clearPrevious: false);
                         }
                       }
                     },

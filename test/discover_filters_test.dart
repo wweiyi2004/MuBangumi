@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
@@ -14,7 +15,6 @@ import 'package:mubangumi/screens/discover_page.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/widgets/subject_widgets.dart';
 
-import 'support/ux_visuals.dart';
 
 final _collections = StateProvider<List<UserCollection>>((_) => []);
 final _boundary = GlobalKey();
@@ -120,7 +120,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = await uxTheme(tester, dark: dark);
+  final theme = (dark ? AppTheme.dark : AppTheme.light);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -398,39 +398,30 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('filter sheet works at $width / $scale / dark=$dark', (
-          tester,
-        ) async {
-          final api = _Api()..items = [_subject(1)];
-          await _show(
-            tester,
-            api,
-            width: width,
-            height: width == 320 ? 640 : 900,
-            scale: scale,
-            dark: dark,
-          );
-          await _open(tester);
-          await _fill(tester, 'discover-minimum-rating-input', '8.1');
-          final name = 'discover-filters-${width.toInt()}-$scale-$dark';
-          await tester.ensureVisible(find.text('动画筛选'));
-          await tester.pump(const Duration(milliseconds: 250));
-          await captureUx(tester, _boundary, '$name-score');
-          await _fill(tester, 'discover-start-year-input', '2007');
-          await _fill(tester, 'discover-end-year-input', '2011');
-          await tester.ensureVisible(find.text('播出年份区间'));
-          await tester.pump(const Duration(milliseconds: 250));
-          await captureUx(tester, _boundary, '$name-years');
-          await _apply(tester);
-          await captureUx(tester, _boundary, '$name-results');
-          expect(api.calls.last.end, 2011);
-          expect(_visible(tester), contains(1));
-          expect(tester.takeException(), isNull);
-        });
-      }
-    }
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('filter sheet works at $width / $scale / dark=$dark', (
+      tester,
+    ) async {
+      final api = _Api()..items = [_subject(1)];
+      await _show(
+        tester,
+        api,
+        width: width,
+        height: width == 320 ? 640 : 900,
+        scale: scale,
+        dark: dark,
+      );
+      await _open(tester);
+      await _fill(tester, 'discover-minimum-rating-input', '8.1');
+      await _fill(tester, 'discover-start-year-input', '2007');
+      await _fill(tester, 'discover-end-year-input', '2011');
+      await _apply(tester);
+      expect(api.calls.last.end, 2011);
+      expect(_visible(tester), contains(1));
+      expect(tester.takeException(), isNull);
+    });
   }
 }

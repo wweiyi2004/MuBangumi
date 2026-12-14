@@ -8,12 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/website_identity.dart';
 import 'package:mubangumi/core/auth/website_session.dart';
 import 'package:mubangumi/models/bangumi_models.dart';
-import 'package:mubangumi/screens/community_page.dart';
-import 'package:mubangumi/screens/website_login_screen.dart';
+import 'package:mubangumi/features/auth/presentation/community_web_screen.dart';
+import 'package:mubangumi/features/auth/presentation/website_login_screen.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/state/website_session_controller.dart';
 import 'package:dio/dio.dart';
-import 'package:mubangumi/core/network/pm_service.dart';
+import 'package:mubangumi/features/pm/data/pm_service.dart';
 import 'package:mubangumi/models/pm_models.dart';
 
 import 'support/pm_fixtures.dart';

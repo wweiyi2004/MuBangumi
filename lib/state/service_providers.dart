@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/feedback/feedback_service.dart';
 import '../core/network/community_service.dart';
-import '../core/network/pm_service.dart';
+import '../features/pm/data/pm_service.dart';
 import 'website_session_controller.dart';
 import 'account_diagnostics_provider.dart';
 

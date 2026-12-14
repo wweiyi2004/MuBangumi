@@ -91,4 +91,40 @@ void main() {
     expect(pending.take()!.links, isEmpty);
     expect(pending.take(), isNull);
   });
+  test(
+    'download QR wrappers preserve destinations and reject forged download hosts',
+    () {
+      for (final source in [
+        'https://bgm.tv/subject/42',
+        'https://bgm.tv/index/9',
+        'https://bgm.tv/user/alice/timeline/status/64',
+        'https://bgm.tv/user/alice/timeline?until=65',
+      ]) {
+        final original = SharedBangumiLink.parse(source)!;
+        final qr = original.qrUrl;
+        expect(
+          Uri.parse(qr).removeFragment().toString(),
+          SharedBangumiLink.downloadUrl,
+        );
+        expect(SharedBangumiLink.parse(qr)!.url, original.url);
+        expect(SharedBangumiLink.fromText('分享：$qr').single.url, original.url);
+        expect(
+          SharedBangumiLink.parse(
+            qr.replaceFirst('github.com', 'github.com.evil.test'),
+          ),
+          isNull,
+        );
+      }
+      for (final raw in [
+        '${SharedBangumiLink.downloadUrl}#https://evil.test/subject/42',
+        '${SharedBangumiLink.downloadUrl}?next=evil#subject/42',
+        '${SharedBangumiLink.downloadUrl}#subject/0',
+        '${SharedBangumiLink.downloadUrl}#settings',
+        'https://user@github.com/wweiyi2004/MuBangumi/releases/latest#subject/42',
+        'https://github.com:8443/wweiyi2004/MuBangumi/releases/latest#subject/42',
+      ]) {
+        expect(SharedBangumiLink.parse(raw), isNull);
+      }
+    },
+  );
 }

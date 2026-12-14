@@ -13,7 +13,7 @@ import 'package:mubangumi/core/storage/community_draft_store.dart';
 import 'package:mubangumi/models/community_models.dart';
 import 'package:mubangumi/screens/community_blog_screen.dart';
 import 'package:mubangumi/screens/community_timeline_page.dart';
-import 'package:mubangumi/widgets/community_composer.dart';
+import 'package:mubangumi/features/community/presentation/community_composer.dart';
 import 'package:mubangumi/widgets/community_widgets.dart';
 import 'package:mubangumi/widgets/mono_collection_button.dart';
 

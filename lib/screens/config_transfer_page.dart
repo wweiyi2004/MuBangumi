@@ -13,6 +13,7 @@ import '../models/library_batch.dart';
 import '../state/backup_providers.dart';
 import '../state/config_transfer_providers.dart';
 import '../state/session_controller.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/brand_qr.dart';
 import '../widgets/qr_payload_reader.dart';
 
@@ -401,9 +402,11 @@ class _ConfigTransferState extends ConsumerState<ConfigTransferPage> {
         onPressed: () async {
           await Clipboard.setData(ClipboardData(text: _password.text));
           if (mounted) {
-            ScaffoldMessenger.of(
+            showSnackMessage(
               context,
-            ).showSnackBar(const SnackBar(content: Text('口令已复制，请单独传递给接收方')));
+              '口令已复制，请单独传递给接收方',
+              clearPrevious: false,
+            );
           }
         },
         icon: const AnimeIcon(Icons.copy_rounded, size: 18),
@@ -606,20 +609,10 @@ class _ConfigTransferState extends ConsumerState<ConfigTransferPage> {
     ];
   }
 
-  Widget _notice(String message, {bool error = false}) => Container(
+  Widget _notice(String message, {bool error = false}) => AppNoticeBanner(
+    message,
+    error: error,
     margin: const EdgeInsets.symmetric(vertical: 12),
     padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: error
-          ? Theme.of(context).colorScheme.errorContainer
-          : Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Text(
-      message,
-      style: TextStyle(
-        color: error ? Theme.of(context).colorScheme.onErrorContainer : null,
-      ),
-    ),
   );
 }

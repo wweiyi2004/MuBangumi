@@ -6,7 +6,6 @@ import 'package:mubangumi/core/network/bangumi_api.dart';
 import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/models/bangumi_models.dart';
 import 'package:mubangumi/widgets/friend_subject_collection_card.dart';
-import 'support/ux_visuals.dart';
 
 const _friend = BangumiUser(
   id: 1,
@@ -114,59 +113,6 @@ void main() {
     },
   );
 
-  if (uxScreenshots) {
-    testWidgets('capture friend collection and comment preview', (
-      tester,
-    ) async {
-      final theme = await uxTheme(tester, dark: false);
-      final boundary = GlobalKey();
-      await tester.pumpWidget(
-        AppRouteScope(
-          resolve: AppRouter.resolve,
-          child: MaterialApp(
-            theme: theme,
-            home: Scaffold(
-              body: Center(
-                child: RepaintBoundary(
-                  key: boundary,
-                  child: Container(
-                    width: 520,
-                    color: theme.colorScheme.surface,
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text('好友收藏与评论', style: theme.textTheme.titleMedium),
-                        const SizedBox(height: 12),
-                        FriendSubjectCollectionCard(
-                          status: _status,
-                          subjectType: SubjectType.anime,
-                          onOpenUser: () {},
-                        ),
-                        const SizedBox(height: 10),
-                        FriendSubjectCollectionCard(
-                          status: const FriendSubjectStatus(
-                            user: _second,
-                            type: CollectionType.wish,
-                          ),
-                          subjectType: SubjectType.anime,
-                          onOpenUser: () {},
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await captureUx(tester, boundary, 'friend-collection-preview');
-      expect(tester.takeException(), isNull);
-    });
-  }
 }
 
 Future<void> _show(

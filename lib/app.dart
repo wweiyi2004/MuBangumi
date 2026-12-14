@@ -1,3 +1,4 @@
+import 'features/pm/pm_providers.dart';
 import 'state/service_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,7 +14,6 @@ import 'screens/login_preparation_screen.dart';
 import 'state/background_controller.dart';
 import 'state/session_controller.dart';
 import 'state/account_access_controller.dart';
-import 'state/pm_send_queue_controller.dart';
 import 'state/theme_controller.dart';
 import 'state/font_controller.dart';
 import 'state/custom_colors_controller.dart';

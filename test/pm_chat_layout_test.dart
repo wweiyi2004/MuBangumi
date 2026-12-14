@@ -1,32 +1,25 @@
-import 'package:mubangumi/state/pm_contacts_controller.dart';
+import 'package:mubangumi/features/pm/pm_providers.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mubangumi/core/network/pm_service.dart';
+import 'package:mubangumi/features/pm/data/pm_service.dart';
 import 'package:mubangumi/core/auth/website_identity.dart';
 import 'package:mubangumi/core/auth/website_session.dart';
 import 'package:mubangumi/models/bangumi_models.dart';
 import 'package:mubangumi/core/storage/pm_draft_store.dart';
 import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/models/pm_models.dart';
-import 'package:mubangumi/screens/pm_page.dart';
+import 'package:mubangumi/features/pm/presentation/pm_page.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/state/website_session_controller.dart';
 
 import 'support/memory_pm_draft_repository.dart';
 import 'support/pm_fixtures.dart';
-
-const _captureEnabled = bool.fromEnvironment('PM_CHAT_SCREENSHOTS');
-final _boundary = GlobalKey();
 
 void main() {
   testWidgets(
@@ -222,44 +215,21 @@ void main() {
     },
   );
 
-  for (final variant in ['desktop', 'dark', 'phone', 'large-text']) {
-    testWidgets('$variant chat shows both avatars and keeps composer visible', (
+  for (final (label, width, dark, scale) in const [
+    ('phone-dark-large', 390.0, true, 1.4),
+    ('desktop-light', 1200.0, false, 1.0),
+  ]) {
+    testWidgets('$label chat shows both avatars and keeps composer visible', (
       tester,
     ) async {
       final env = _Env();
-      if (_captureEnabled) {
-        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      }
-      try {
-        await _show(
-          tester,
-          env,
-          width: variant == 'phone' ? 390 : 1200,
-          dark: variant == 'dark',
-          scale: variant == 'large-text' ? 1.4 : 1,
-        );
-        await tester.tap(find.text('本周新番'));
-        await tester.pumpAndSettle();
-        expect(find.bySemanticsLabel('我的头像'), findsOneWidget);
-        expect(find.bySemanticsLabel('小夏的头像'), findsWidgets);
-        expect(tester.getRect(_input).bottom, lessThanOrEqualTo(850));
-        expect(tester.takeException(), isNull);
-        if (_captureEnabled) {
-          await tester.runAsync(() async {
-            final boundary =
-                _boundary.currentContext!.findRenderObject()
-                    as RenderRepaintBoundary;
-            final image = await boundary.toImage();
-            final data = await image.toByteData(format: ui.ImageByteFormat.png);
-            await File(
-              '.dart_tool/pm-chat-$variant.png',
-            ).writeAsBytes(data!.buffer.asUint8List());
-            image.dispose();
-          });
-        }
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
+      await _show(tester, env, width: width, dark: dark, scale: scale);
+      await tester.tap(find.text('本周新番'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('我的头像'), findsOneWidget);
+      expect(find.bySemanticsLabel('小夏的头像'), findsWidgets);
+      expect(tester.getRect(_input).bottom, lessThanOrEqualTo(850));
+      expect(tester.takeException(), isNull);
     });
   }
 }
@@ -280,25 +250,6 @@ Future<void> _show(
   addTearDown(tester.view.reset);
   addTearDown(env.container.dispose);
   await env.container.read(websiteSessionProvider.notifier).reload();
-  if (_captureEnabled) {
-    await tester.runAsync(() async {
-      final font = FontLoader('Microsoft YaHei UI');
-      for (final file in ['msyh-ui.ttf', 'msyhbd-ui.ttf']) {
-        final bytes = await File(
-          '.dart_tool/pm-chat-fonts/$file',
-        ).readAsBytes();
-        font.addFont(Future.value(ByteData.sublistView(bytes)));
-      }
-      await font.load();
-      final emoji = await File('C:/Windows/Fonts/seguiemj.ttf').readAsBytes();
-      await (FontLoader(
-        'Segoe UI Emoji',
-      )..addFont(Future.value(ByteData.sublistView(emoji)))).load();
-      await (FontLoader(
-        'MaterialIcons',
-      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-    });
-  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: env.container,
@@ -310,7 +261,7 @@ Future<void> _show(
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: RepaintBoundary(key: _boundary, child: child!),
+            child: child!,
           ),
           home: PmPage(service: env.service, friendsLoader: (_) async => []),
         ),

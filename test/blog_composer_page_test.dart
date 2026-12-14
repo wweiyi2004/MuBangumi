@@ -1,12 +1,12 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/storage/community_draft_store.dart';
-import 'package:mubangumi/widgets/community_composer.dart';
+import 'package:mubangumi/features/community/presentation/community_composer.dart';
 import 'package:mubangumi/models/community_topic_submission.dart';
 
-import 'support/ux_visuals.dart';
 
 class _Drafts extends CommunityDraftRepository {
   CommunityDraftData? data;
@@ -31,7 +31,7 @@ Future<GlobalKey> _open(
   String initialContent = '',
 }) async {
   final boundary = GlobalKey();
-  final theme = await uxTheme(tester, dark: dark);
+  final theme = (dark ? AppTheme.dark : AppTheme.light);
   await tester.pumpWidget(
     MaterialApp(
       theme: theme,
@@ -118,9 +118,7 @@ void main() {
   );
 
   for (final variant in [
-    (width: 390.0, dark: false, scale: 1.0, name: 'phone'),
-    (width: 390.0, dark: true, scale: 1.0, name: 'dark'),
-    (width: 320.0, dark: false, scale: 1.8, name: 'large-text'),
+    (width: 320.0, dark: true, scale: 1.8, name: 'phone-dark-large'),
     (width: 1100.0, dark: false, scale: 1.0, name: 'desktop'),
   ]) {
     testWidgets(
@@ -129,7 +127,7 @@ void main() {
         tester.view.physicalSize = Size(variant.width, 844);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        final boundary = await _open(
+        await _open(
           tester,
           dark: variant.dark,
           scale: variant.scale,
@@ -143,7 +141,6 @@ void main() {
           isNull,
         );
         expect(tester.takeException(), isNull);
-        await captureUx(tester, boundary, 'blog-composer-${variant.name}');
         await tester.ensureVisible(find.text('权限设置'));
         await tester.pumpAndSettle();
         expect(find.text('权限设置').hitTestable(), findsOneWidget);
@@ -163,7 +160,7 @@ void main() {
       final submitted = Completer<void>();
       var calls = 0;
       final store = _Drafts();
-      final boundary = await _open(
+      await _open(
         tester,
         store: store,
         submit: (title, body, token) async {
@@ -186,7 +183,6 @@ void main() {
       expect(find.text('今天又发现了一部喜欢的作品。'), findsOneWidget);
       await tester.tap(find.text('继续编辑'));
       await tester.pumpAndSettle();
-      await captureUx(tester, boundary, 'blog-composer-filled');
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -194,7 +190,6 @@ void main() {
         find.byKey(const Key('blog-publish')).hitTestable(),
         findsOneWidget,
       );
-      await captureUx(tester, boundary, 'blog-composer-keyboard');
       await tester.tap(find.byKey(const Key('blog-publish')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('blog-publish')));

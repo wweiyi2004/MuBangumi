@@ -5,7 +5,7 @@ import 'package:mubangumi/core/network/community_p1_parser.dart';
 import 'package:mubangumi/core/storage/community_draft_store.dart';
 import 'package:mubangumi/models/community_models.dart';
 import 'package:mubangumi/models/community_topic_submission.dart';
-import 'package:mubangumi/widgets/community_composer.dart';
+import 'package:mubangumi/features/community/presentation/community_composer.dart';
 
 final _attemptedAt = DateTime.utc(2026, 11, 3);
 const _content = '相同正文';

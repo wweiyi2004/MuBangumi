@@ -5,6 +5,9 @@ enum DiscoverSearchTarget { subject, character, person }
 const discoverEarliestAnimeYear = 1906;
 const discoverEarliestOtherYear = 1900;
 
+bool supportsSeasonalBrowse(SubjectType type) =>
+    type == SubjectType.anime || type == SubjectType.real;
+
 enum DiscoverQueryMode {
   browse,
   subjectSearch,
@@ -63,8 +66,7 @@ class DiscoverQuery {
   final SubjectType subjectType;
   final int browseYear, browseQuarter, startYear, endYear;
   final double minimumRating;
-  bool get supportsSeason =>
-      subjectType == SubjectType.anime || subjectType == SubjectType.real;
+  bool get supportsSeason => supportsSeasonalBrowse(subjectType);
   DiscoverQueryMode get mode => resolveDiscoverQueryMode(
     target: target,
     keyword: keyword,

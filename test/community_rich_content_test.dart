@@ -5,7 +5,7 @@ import 'package:mubangumi/navigation/app_router.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mubangumi/widgets/community_composer.dart';
+import 'package:mubangumi/features/community/presentation/community_composer.dart';
 import 'package:mubangumi/widgets/community_rich_content.dart';
 import 'package:mubangumi/widgets/community_widgets.dart';
 import 'package:mubangumi/models/community_models.dart';

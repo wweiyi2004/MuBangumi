@@ -7,7 +7,6 @@ import '../../models/bangumi_models.dart';
 import '../../models/schedule_view.dart';
 import '../../models/recommendation_feedback.dart';
 import '../../models/topic_reading_position.dart';
-import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
 class RecentSearch {
@@ -81,28 +80,32 @@ final recentSearchesProvider = FutureProvider.autoDispose
     );
 
 /// Durable browsing preferences are separate from the disposable cache.
-class BrowsingStore
+class BrowsingStore extends PersonalSqliteStore
     implements
         BrowsingRepository,
         HomePinsRepository,
         ScheduleViewRepository,
         TopicReadingRepository,
         RecommendationFeedbackRepository {
-  BrowsingStore({this.databasePath});
+  BrowsingStore({super.databasePath});
   static final shared = BrowsingStore();
   static const historyLimit = 12;
-  final String? databasePath;
-  final _connection = SqliteConnection();
-  final _writes = SerialTaskQueue();
-  String _account(String value) => value.trim().toLowerCase();
 
+  @override
+  String get databaseName => 'mubangumi_browsing.sqlite';
+
+  @override
+  int get databaseVersion => 5;
+
+  String _account(String value) => value.trim().toLowerCase();
+  Future<Database> _open() => openStoreDatabase();
   Future<void> _write(Future<void> Function(Database db) action) =>
-      _writes.run(() async => action(await _open()));
+      runDbWrite(action);
 
   @override
   Future<Map<String, dynamic>?> readLibrary(String account) async {
     if (_account(account).isEmpty) return null;
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'library_preferences',
       where: 'account = ?',
@@ -133,7 +136,7 @@ class BrowsingStore
   @override
   Future<List<RecentSearch>> readSearches(String account) async {
     if (_account(account).isEmpty) return const [];
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'recent_search',
       where: 'account = ?',
@@ -197,7 +200,7 @@ class BrowsingStore
   @override
   Future<List<int>> readHomePins(int ownerId) async {
     if (ownerId <= 0) return const [];
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'home_pins',
       where: 'owner_id = ?',
@@ -231,7 +234,7 @@ class BrowsingStore
 
   @override
   Future<ScheduleView?> readScheduleView(int ownerId) async {
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'schedule_view',
       where: 'owner_id = ?',
@@ -259,7 +262,7 @@ class BrowsingStore
   Future<List<HiddenRecommendation>> readHiddenRecommendations(
     int ownerId,
   ) async {
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'recommendation_hidden',
       where: 'owner_id = ?',
@@ -310,18 +313,13 @@ class BrowsingStore
     title TEXT NOT NULL, subject_type INTEGER NOT NULL, hidden_at INTEGER NOT NULL, UNIQUE(owner_id, subject_id))''',
   );
 
-  Future<String> databaseForBackup() async {
-    await _writes.done;
-    return (await _open()).path;
-  }
-
   @override
   Future<TopicReadingPosition?> readTopicPosition(
     String account,
     String topic,
   ) async {
     if (_account(account).isEmpty) return null;
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'topic_reading',
       where: 'account = ? AND topic = ?',
@@ -370,42 +368,27 @@ class BrowsingStore
     post_index INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, topic))''',
   );
 
-  Future<Database> _open() => _connection.open(_create);
-
-  Future<Database> _create() async {
-    final factory = sqliteFactory;
-    return factory.openDatabase(
-      databasePath ??
-          await PersonalDatabasePaths.resolve('mubangumi_browsing.sqlite'),
-      options: OpenDatabaseOptions(
-        onConfigure: configurePersonalDatabase,
-        version: 5,
-        onUpgrade: (db, oldVersion, _) async {
-          if (oldVersion < 2) await _createHomePins(db);
-          if (oldVersion < 3) await _createScheduleView(db);
-          if (oldVersion < 4) await _createRecommendationFeedback(db);
-          if (oldVersion < 5) await _createTopicReading(db);
-        },
-        onCreate: (db, _) async {
-          await _createTopicReading(db);
-          await _createHomePins(db);
-          await _createScheduleView(db);
-          await _createRecommendationFeedback(db);
-          await db.execute(
-            'CREATE TABLE library_preferences (account TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)',
-          );
-          await db.execute(
-            '''CREATE TABLE recent_search (id INTEGER PRIMARY KEY AUTOINCREMENT,
-          account TEXT NOT NULL, search_key TEXT NOT NULL, keyword TEXT NOT NULL,
-          target TEXT NOT NULL, subject_type INTEGER NOT NULL, UNIQUE(account, search_key))''',
-          );
-        },
-      ),
-    );
+  @override
+  Future<void> onUpgradeDatabase(Database db, int oldVersion, int _) async {
+    if (oldVersion < 2) await _createHomePins(db);
+    if (oldVersion < 3) await _createScheduleView(db);
+    if (oldVersion < 4) await _createRecommendationFeedback(db);
+    if (oldVersion < 5) await _createTopicReading(db);
   }
 
-  Future<void> close() async {
-    await _writes.done;
-    await _connection.close();
+  @override
+  Future<void> onCreateDatabase(Database db, int _) async {
+    await _createTopicReading(db);
+    await _createHomePins(db);
+    await _createScheduleView(db);
+    await _createRecommendationFeedback(db);
+    await db.execute(
+      'CREATE TABLE library_preferences (account TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)',
+    );
+    await db.execute(
+      '''CREATE TABLE recent_search (id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account TEXT NOT NULL, search_key TEXT NOT NULL, keyword TEXT NOT NULL,
+      target TEXT NOT NULL, subject_type INTEGER NOT NULL, UNIQUE(account, search_key))''',
+    );
   }
 }

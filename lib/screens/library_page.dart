@@ -16,6 +16,7 @@ import '../navigation/app_destination.dart';
 import '../state/local_data_state.dart';
 import '../state/session_controller.dart';
 import '../state/subject_view_controller.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/episode_grid_sheet.dart';
 import '../widgets/episode_undo_message.dart';
 import '../widgets/scroll_to_top_frame.dart';
@@ -309,46 +310,42 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   void _selectCollectionType(CollectionType? type) =>
       _changeFilters(() => _type = type);
 
-  void _openIndexes(BuildContext context) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const IndexListRoute()));
-  }
+  void _openIndexes(BuildContext context) =>
+      pushPage<void>(context, const IndexListRoute());
 
   void _openStatistics(BuildContext context) {
     final user = ref.read(sessionProvider).user;
     if (user == null) return;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Consumer(
-          builder: (context, ref, _) {
-            final snapshot = ref.watch(
-              sessionProvider.select(
-                (state) => (
-                  user: state.user,
-                  collections: state.collections,
-                  loading: state.isLoadingCollections,
-                  cached: state.isUsingCachedCollections,
-                  coverage: state.collectionCoverage,
-                ),
+    pushPage<void>(
+      context,
+      Consumer(
+        builder: (context, ref, _) {
+          final snapshot = ref.watch(
+            sessionProvider.select(
+              (state) => (
+                user: state.user,
+                collections: state.collections,
+                loading: state.isLoadingCollections,
+                cached: state.isUsingCachedCollections,
+                coverage: state.collectionCoverage,
               ),
+            ),
+          );
+          if (snapshot.user?.username != user.username) {
+            return Scaffold(
+              appBar: AppBar(title: const Text('统计与回顾')),
+              body: const Center(child: Text('账号已变更，请返回收藏重新进入')),
             );
-            if (snapshot.user?.username != user.username) {
-              return Scaffold(
-                appBar: AppBar(title: const Text('统计与回顾')),
-                body: const Center(child: Text('账号已变更，请返回收藏重新进入')),
-              );
-            }
-            return CollectionStatsPage(
-              displayName: snapshot.user?.displayName,
-              username: user.username,
-              collections: snapshot.collections,
-              isLoading: snapshot.loading,
-              isCached: snapshot.cached,
-              coverage: snapshot.coverage,
-            );
-          },
-        ),
+          }
+          return CollectionStatsPage(
+            displayName: snapshot.user?.displayName,
+            username: user.username,
+            collections: snapshot.collections,
+            isLoading: snapshot.loading,
+            isCached: snapshot.cached,
+            coverage: snapshot.coverage,
+          );
+        },
       ),
     );
   }
@@ -449,11 +446,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         updating: updating,
                         onToggleSelection: _toggleSelection,
                         onOpenSubject: (context, subject) =>
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => SubjectRoute(subject: subject),
-                              ),
-                            ),
+                            pushPage<void>(context, SubjectRoute(subject: subject)),
                         onEpisodeGrid: (context, collection) =>
                             showEpisodeGridSheet(context, ref, collection),
                         onMarkNext: _markNext,

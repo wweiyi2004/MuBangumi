@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/models/pm_models.dart';
-import 'package:mubangumi/state/pm_mailbox_controller.dart';
+import 'package:mubangumi/features/pm/application/pm_mailbox_controller.dart';
 
 void main() {
   test(

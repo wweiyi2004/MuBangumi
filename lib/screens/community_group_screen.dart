@@ -12,14 +12,16 @@ import 'package:flutter/cupertino.dart';
 import '../widgets/social_group_widgets.dart';
 import '../widgets/social_chat_style.dart';
 
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
 import '../models/community_models.dart';
 import '../models/community_topic_submission.dart';
-import '../widgets/community_composer.dart';
+import '../widgets/app_ui.dart';
+import '../features/community/presentation/community_composer.dart';
 import '../widgets/community_widgets.dart';
 import '../widgets/community_loading.dart';
 import '../widgets/group_qr_sheet.dart';
-import 'website_login_screen.dart';
+import '../features/auth/presentation/website_login_screen.dart';
 
 class CommunityGroupScreen extends ConsumerStatefulWidget {
   const CommunityGroupScreen({
@@ -128,7 +130,7 @@ class _CommunityGroupScreenState extends ConsumerState<CommunityGroupScreen> {
       if (!mounted || activeRequest != _requestId) return;
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -141,12 +143,10 @@ class _CommunityGroupScreenState extends ConsumerState<CommunityGroupScreen> {
       await _runMembershipOnWeb();
     } catch (error) {
       if (mounted && identity == _service.identityRevision) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error is FormatException ? error.message : '暂时无法打开小组页面，请检查登录后重试',
-            ),
-          ),
+        showSnackMessage(
+          context,
+          error is FormatException ? error.message : '暂时无法打开小组页面，请检查登录后重试',
+          clearPrevious: false,
         );
       }
     } finally {
@@ -257,37 +257,29 @@ class _CommunityGroupScreenState extends ConsumerState<CommunityGroupScreen> {
           communityDraftKey(draftAccount, ['group', _slug]),
         );
     setState(() => _publishedTopic = receipt);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('已确认发布：帖子 #${receipt!.id}'),
-        action: SnackBarAction(
-          label: '查看帖子',
-          onPressed: () => _openTopic(receipt!),
-        ),
+    showSnackMessage(
+      context,
+      '已确认发布：帖子 #${receipt!.id}',
+      clearPrevious: false,
+      action: SnackBarAction(
+        label: '查看帖子',
+        onPressed: () => _openTopic(receipt!),
       ),
     );
     await _load(refresh: true);
   }
 
-  void _openTopic(CommunityTopic topic) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TopicRoute(topic: topic, service: _service),
-      ),
-    );
-  }
+  void _openTopic(CommunityTopic topic) =>
+      pushPage<void>(context, TopicRoute(topic: topic, service: _service));
 
-  void _openAll({bool members = false}) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GroupBrowseRoute(
-          group: _detail?.group ?? widget.group,
-          service: _service,
-          members: members,
-        ),
-      ),
-    );
-  }
+  void _openAll({bool members = false}) => pushPage<void>(
+    context,
+    GroupBrowseRoute(
+      group: _detail?.group ?? widget.group,
+      service: _service,
+      members: members,
+    ),
+  );
 
   Future<void> _openWeb() async {
     await openSeededCommunityWeb(

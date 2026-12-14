@@ -1,16 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../core/theme/anime_icon.dart';
+import '../core/external_link.dart';
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
 import '../core/sharing/share_content.dart';
+import '../core/theme/anime_icon.dart';
 import '../models/bangumi_index.dart';
 import '../models/bangumi_models.dart';
 import '../models/community_topic_submission.dart';
 import '../navigation/app_destination.dart';
 import '../state/service_providers.dart';
 import '../state/session_controller.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/community_rich_content.dart';
 import '../widgets/content_share_sheet.dart';
 import '../widgets/subject_widgets.dart';
@@ -103,9 +105,7 @@ class _IndexListState extends ConsumerState<BangumiIndexListPage> {
       });
     } catch (error) {
       if (mounted && request == _generation) {
-        setState(
-          () => _error = error.toString().replaceFirst('Exception: ', ''),
-        );
+        setState(() => _error = cleanErrorMessage(error));
       }
     } finally {
       if (mounted && request == _generation) setState(() => _loading = false);
@@ -116,9 +116,7 @@ class _IndexListState extends ConsumerState<BangumiIndexListPage> {
     final identity = _service.identityRevision;
     final id = await _showIndexEditor(context, _service);
     if (!mounted || id == null || identity != _service.identityRevision) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => IndexDetailRoute(indexId: id)),
-    );
+    await pushPage<void>(context, IndexDetailRoute(indexId: id));
     if (mounted) unawaited(_load(reset: true));
   }
 
@@ -175,21 +173,13 @@ class _IndexListState extends ConsumerState<BangumiIndexListPage> {
               itemCount: _items.length + 1,
               itemBuilder: (context, index) {
                 if (index == _items.length) {
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        if (_loading) const CircularProgressIndicator(),
-                        if (_error != null) Text(_error!),
-                        if (!_loading && _items.isEmpty && _error == null)
-                          const Text('暂无目录，可创建自己的番剧单'),
-                        if (!_loading && (_more || _error != null))
-                          TextButton(
-                            onPressed: () => _load(reset: _items.isEmpty),
-                            child: Text(_error == null ? '加载更多' : '重试'),
-                          ),
-                      ],
-                    ),
+                  return _IndexListFooter(
+                    loading: _loading,
+                    error: _error,
+                    empty: _items.isEmpty,
+                    hasMore: _more,
+                    emptyLabel: '暂无目录，可创建自己的番剧单',
+                    onRetryOrMore: () => _load(reset: _items.isEmpty),
                   );
                 }
                 final item = _items[index];
@@ -206,10 +196,9 @@ class _IndexListState extends ConsumerState<BangumiIndexListPage> {
                     ),
                     trailing: const AnimeIcon(Icons.chevron_right_rounded),
                     onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => IndexDetailRoute(indexId: item.id),
-                        ),
+                      await pushPage<void>(
+                        context,
+                        IndexDetailRoute(indexId: item.id),
                       );
                       if (mounted) unawaited(_load(reset: true));
                     },
@@ -308,9 +297,7 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
       });
     } catch (error) {
       if (mounted && generation == _generation) {
-        setState(
-          () => _error = error.toString().replaceFirst('Exception: ', ''),
-        );
+        setState(() => _error = cleanErrorMessage(error));
       }
     } finally {
       if (mounted && generation == _generation) {
@@ -330,11 +317,7 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
       }
     } catch (error) {
       if (mounted && identity == _service.identityRevision) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+        showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
       }
     } finally {
       if (mounted && identity == _service.identityRevision) {
@@ -359,27 +342,13 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
 
   Future<void> _delete() async {
     final identity = _service.identityRevision;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('删除番剧单？'),
-        content: const Text('目录及其中的推荐语将从官网删除，请确认已保留需要的内容。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '删除番剧单？',
+      content: '目录及其中的推荐语将从官网删除，请确认已保留需要的内容。',
+      confirmLabel: '删除',
     );
-    if (!mounted ||
-        confirmed != true ||
-        identity != _service.identityRevision ||
-        _busy) {
+    if (!mounted || !confirmed || identity != _service.identityRevision || _busy) {
       return;
     }
     setState(() => _busy = true);
@@ -390,9 +359,7 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
       }
     } catch (error) {
       if (mounted && identity == _service.identityRevision) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
+        showSnackMessage(context, error, clearPrevious: false);
       }
     } finally {
       if (mounted && identity == _service.identityRevision) {
@@ -448,35 +415,20 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
         return;
       }
       if (action == 'remove') {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('从番剧单移除？'),
-            content: const Text('作品的收藏状态会保留。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: const Text('移除'),
-              ),
-            ],
-          ),
+        final confirmed = await showConfirmDialog(
+          context,
+          title: '从番剧单移除？',
+          content: '作品的收藏状态会保留。',
+          confirmLabel: '移除',
         );
-        if (!mounted ||
-            confirmed != true ||
-            identity != _service.identityRevision) {
+        if (!mounted || !confirmed || identity != _service.identityRevision) {
           return;
         }
         await _write(() => _service.removeIndexEntry(widget.indexId, entry.id));
       } else {
         final value = int.tryParse(order.text);
         if (value == null) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('请输入整数排序值')));
+          showSnackMessage(context, '请输入整数排序值', clearPrevious: false);
           return;
         }
         await _write(
@@ -544,9 +496,8 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
             ),
           IconButton(
             tooltip: '在官网打开目录',
-            onPressed: () => launchUrl(
+            onPressed: () => launchExternalLink(
               Uri.parse('https://bgm.tv/index/${widget.indexId}'),
-              mode: LaunchMode.externalApplication,
             ),
             icon: const AnimeIcon(Icons.open_in_new_rounded),
           ),
@@ -695,21 +646,13 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
               );
             }
             if (position == _entries.length + 1) {
-              return Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    if (_loading) const CircularProgressIndicator(),
-                    if (_error != null) Text(_error!),
-                    if (!_loading && _entries.isEmpty && _error == null)
-                      const Text('此筛选下暂无作品，试试“全部条目”'),
-                    if (!_loading && (_more || _error != null))
-                      TextButton(
-                        onPressed: () => _load(reset: _index == null),
-                        child: Text(_error == null ? '加载更多' : '重试'),
-                      ),
-                  ],
-                ),
+              return _IndexListFooter(
+                loading: _loading,
+                error: _error,
+                empty: _entries.isEmpty,
+                hasMore: _more,
+                emptyLabel: '此筛选下暂无作品，试试“全部条目”',
+                onRetryOrMore: () => _load(reset: _index == null),
               );
             }
             final entry = _entries[position - 1];
@@ -745,11 +688,7 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
                         : const AnimeIcon(Icons.chevron_right_rounded),
                     onTap: subject == null
                         ? null
-                        : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SubjectRoute(subject: subject),
-                            ),
-                          ),
+                        : () => pushPage(context, SubjectRoute(subject: subject)),
                   ),
                   if (entry.comment.isNotEmpty)
                     Padding(
@@ -764,6 +703,39 @@ class _IndexDetailState extends ConsumerState<BangumiIndexDetailPage> {
       ),
     );
   }
+}
+
+class _IndexListFooter extends StatelessWidget {
+  const _IndexListFooter({
+    required this.loading,
+    required this.error,
+    required this.empty,
+    required this.hasMore,
+    required this.emptyLabel,
+    required this.onRetryOrMore,
+  });
+
+  final bool loading, empty, hasMore;
+  final String? error;
+  final String emptyLabel;
+  final VoidCallback onRetryOrMore;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      children: [
+        if (loading) const CircularProgressIndicator(),
+        if (error != null) Text(error!),
+        if (!loading && empty && error == null) Text(emptyLabel),
+        if (!loading && (hasMore || error != null))
+          TextButton(
+            onPressed: onRetryOrMore,
+            child: Text(error == null ? '加载更多' : '重试'),
+          ),
+      ],
+    ),
+  );
 }
 
 Future<int?> _showIndexEditor(
@@ -825,7 +797,7 @@ class _IndexEditorState extends State<_IndexEditor> {
           _uncertain = error is CommunitySubmissionUncertain;
           _error = _uncertain
               ? '创建结果待确认，请先关闭并核对自己创建的目录，避免重复创建。'
-              : error.toString().replaceFirst('Exception: ', '');
+              : cleanErrorMessage(error);
         });
       }
     } finally {

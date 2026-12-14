@@ -1,56 +1,6 @@
-import '../../../models/community_models.dart';
-import '../../auth/website_identity.dart';
-import '../bangumi_smiles.dart';
-import '../community_p1_parser.dart';
-import '../community_timeline_html_parser.dart';
-import '../pm_html_parser.dart';
-import 'community_account.dart';
-import 'community_requests.dart';
-import 'community_snapshots.dart';
+part of '../community_service.dart';
 
-class CommunityTimeline {
-  CommunityTimeline({
-    required this._account,
-    required this._requests,
-    required this._snapshots,
-    required this._p1Parser,
-    required this._canDeleteTimeline,
-    required this._decodeCachedTimeline,
-    required this._loadFreshTimelinePage,
-    required this._loadTimeline,
-    required this._loadUserTimeline,
-  });
-
-  final CommunityAccount _account;
-  final CommunityRequests _requests;
-  final CommunitySnapshots _snapshots;
-  final CommunityP1Parser _p1Parser;
-  final bool Function(CommunityTimelineItem) _canDeleteTimeline;
-  final List<CommunityTimelineItem> Function(
-    CommunityTimelineMode,
-    List<dynamic>,
-  )
-  _decodeCachedTimeline;
-  final Future<CommunityTimelinePageResult> Function(
-    CommunityTimelineMode, {
-    required String username,
-    required bool refresh,
-  })
-  _loadFreshTimelinePage;
-  final Future<List<CommunityTimelineItem>> Function(
-    CommunityTimelineMode, {
-    required int? until,
-    required bool refresh,
-  })
-  _loadTimeline;
-  final Future<List<CommunityTimelineItem>> Function(
-    String, {
-    required int limit,
-    required int? until,
-    required bool refresh,
-  })
-  _loadUserTimeline;
-
+mixin _CommunityTimelineMixin on _CommunityServiceBase {
   Future<void> updateTimelineReaction(
     CommunityTimelineItem item,
     int? value,
@@ -59,47 +9,43 @@ class CommunityTimeline {
     if (value != null && !BangumiReactions.accepts(value)) {
       throw const FormatException('不支持这个贴贴表情');
     }
-    await _requests.nativeWrite(
+    await _nativeWrite(
       value == null ? 'DELETE' : 'PUT',
       '/timeline/${item.id}/like',
       data: value == null ? const {} : {'value': value},
     );
-    _requests.clearJson();
-    await _snapshots.removeTimeline();
+    _jsonCache.clear();
+    await _removeTimelineSnapshots();
   }
 
   bool canDeleteTimeline(CommunityTimelineItem item) =>
-      _account.isAuthenticated &&
-      _account.username != null &&
-      item.user.username.toLowerCase() == _account.username!.toLowerCase();
+      isAuthenticated &&
+      _currentUsername != null &&
+      item.user.username.toLowerCase() == _currentUsername!.toLowerCase();
 
   Future<void> deleteTimeline(CommunityTimelineItem item) async {
-    if (item.id <= 0 || !_canDeleteTimeline(item)) {
+    if (item.id <= 0 || !canDeleteTimeline(item)) {
       throw const FormatException('只能删除自己的动态');
     }
-    await _requests.nativeWrite('DELETE', '/timeline/${item.id}');
-    _requests.clearJson();
-    await _snapshots.removeTimeline();
+    await _nativeWrite('DELETE', '/timeline/${item.id}');
+    _jsonCache.clear();
+    await _removeTimelineSnapshots();
   }
 
   Future<int?> findSubmittedTimeline({
     required String content,
     required DateTime? attemptedAt,
   }) async {
-    _account.requireAuthentication();
-    final identity = _account.identityRevision;
-    final username = _account.requireCurrentUsername();
-    final page = await _loadFreshTimelinePage(
+    _requireAuthentication();
+    final identity = _identityRevision;
+    final username = _requireCurrentUsername();
+    final page = await loadFreshTimelinePage(
       CommunityTimelineMode.me,
       username: username,
       refresh: true,
     );
-    _account.checkIdentity(identity);
-    final moment = attemptedAt?.toUtc() ?? DateTime.now().toUtc();
-    final lower = attemptedAt == null
-        ? moment.subtract(const Duration(hours: 24))
-        : moment.subtract(const Duration(seconds: 5));
-    final upper = moment.add(const Duration(minutes: 5));
+    _checkIdentity(identity);
+    final (lower, upper) = _submissionMatchWindow(attemptedAt);
     final matches = page.items
         .where(
           (item) =>
@@ -115,16 +61,12 @@ class CommunityTimeline {
 
   Future<List<CommunityTimelineItem>?> readCachedTimeline(
     CommunityTimelineMode mode,
-  ) async => (await _readCachedTimelinePage(mode))?.items;
+  ) async => (await readCachedTimelinePage(mode))?.items;
 
   Future<CommunityTimelinePageResult?> readCachedTimelinePage(
     CommunityTimelineMode mode,
-  ) => _readCachedTimelinePage(mode);
-
-  Future<CommunityTimelinePageResult?> _readCachedTimelinePage(
-    CommunityTimelineMode mode,
   ) async {
-    final json = await _snapshots.read('timeline:${mode.name}');
+    final json = await _readSnapshot('timeline:${mode.name}');
     final website = json?['html'];
     if (website is String) {
       try {
@@ -132,7 +74,7 @@ class CommunityTimeline {
           website,
           page: 1,
           owner: mode == CommunityTimelineMode.me
-              ? _timelineOwner(_account.requireCurrentUsername())
+              ? _timelineOwner(_requireCurrentUsername())
               : null,
         );
       } catch (_) {
@@ -141,14 +83,14 @@ class CommunityTimeline {
     }
     final data = json?['data'];
     if (data is! List) return null;
-    return CommunityTimelinePageResult.api(_decodeCachedTimeline(mode, data));
+    return CommunityTimelinePageResult.api(decodeCachedTimeline(mode, data));
   }
 
   CommunityUser _timelineOwner(String owner) => CommunityUser(
     id: int.tryParse(owner) ?? 0,
     username: owner,
-    nickname: owner == _account.username ? _account.nickname : owner,
-    avatarUrl: owner == _account.username ? _account.avatarUrl : '',
+    nickname: owner == _currentUsername ? _currentNickname : owner,
+    avatarUrl: owner == _currentUsername ? _currentAvatarUrl : '',
   );
 
   /// Website snapshots are authoritative; a lagging P1 fallback may only
@@ -162,13 +104,13 @@ class CommunityTimeline {
   }) async {
     final key = 'timeline:${mode.name}';
     if (!website) {
-      final existing = await _snapshots.read(key);
+      final existing = await _readSnapshot(key);
       final stored = existing?['newest'];
       if (existing?['html'] is String && stored is int && stored >= newest) {
         return;
       }
     }
-    await _snapshots.write(
+    await _writeSnapshot(
       key,
       {...value, 'newest': newest},
       identity: identity,
@@ -178,23 +120,22 @@ class CommunityTimeline {
 
   /// Cached own-timeline rows omit `user`; rebuild identity the same way
   /// [loadTimeline] does for a live `/users/{username}/timeline` response.
+  @visibleForTesting
   List<CommunityTimelineItem> decodeCachedTimeline(
     CommunityTimelineMode mode,
     List<dynamic> data,
-  ) {
-    return _p1Parser.parseTimeline(
-      data,
-      fallbackUsername: mode == CommunityTimelineMode.me
-          ? _account.username
-          : null,
-      fallbackNickname: mode == CommunityTimelineMode.me
-          ? _account.nickname
-          : null,
-      fallbackAvatarUrl: mode == CommunityTimelineMode.me
-          ? _account.avatarUrl
-          : null,
-    );
-  }
+  ) => _p1Parser.parseTimeline(
+    data,
+    fallbackUsername: mode == CommunityTimelineMode.me
+        ? _currentUsername
+        : null,
+    fallbackNickname: mode == CommunityTimelineMode.me
+        ? _currentNickname
+        : null,
+    fallbackAvatarUrl: mode == CommunityTimelineMode.me
+        ? _currentAvatarUrl
+        : null,
+  );
 
   /// Read the classic site first: P1 inboxes can remain days behind the site.
   /// On a failed first-page read, keep API data explicitly marked as stale.
@@ -206,57 +147,52 @@ class CommunityTimeline {
     int? websitePage,
     bool refresh = false,
   }) async {
-    final identity = _account.identityRevision;
-    final contentRevision = _account.contentRevision;
+    final identity = _identityRevision;
+    final contentRevision = _contentRevision;
     void check() {
-      _account.checkIdentity(identity);
-      if (contentRevision != _account.contentRevision) {
+      _checkIdentity(identity);
+      if (contentRevision != _contentRevision) {
         throw const FormatException('内容偏好已变化，请刷新动态');
       }
     }
 
     Future<List<CommunityTimelineItem>> api() =>
         username?.trim().isNotEmpty == true
-        ? _loadUserTimeline(
+        ? loadUserTimeline(
             username!,
             limit: 20,
             until: until,
             refresh: refresh,
           )
-        : _loadTimeline(mode, until: until, refresh: refresh);
-    // Existing notification links and API fallback pagination use ID cursors.
+        : loadTimeline(mode, until: until, refresh: refresh);
     if (until != null) return CommunityTimelinePageResult.api(await api());
     try {
       final page = websitePage ?? 1;
       final owner = username?.trim().isNotEmpty == true
           ? username!.trim()
           : mode == CommunityTimelineMode.me
-          ? _account.requireCurrentUsername()
+          ? _requireCurrentUsername()
           : null;
       final String source;
       if (owner == null && mode == CommunityTimelineMode.friends) {
-        // Never send an unverified stored cookie, or treat the anonymous
-        // homepage's all-site feed as the signed-in user's friends.
-        final guard = _account.websiteSessionGuard;
+        final guard = websiteSessionGuard;
         if (guard == null) {
           throw const _TimelineWebsiteLoginRequired('好友最新动态需要验证网页登录');
         }
         final session = await guard();
         check();
-        source = await _requests.website.fetchHtml(
+        source = await _website.fetchHtml(
           '/ajax/timeline?type=all&page=$page&ajax=1',
           session,
         );
         check();
-        _requests.website.checkLoginPage(source, session);
-        // The AJAX endpoint silently serves the public feed for expired
-        // cookies. Verify account chrome after reading it, on every page.
-        final home = await _requests.website.fetchHtml('/', session);
+        _website.checkLoginPage(source, session);
+        final home = await _website.fetchHtml('/', session);
         check();
-        _requests.website.checkLoginPage(home, session);
+        _website.checkLoginPage(home, session);
         final signedIn = PmHtmlParser().parseSignedInUser(home);
         if (signedIn == null ||
-            (signedIn != _account.username &&
+            (signedIn != _currentUsername &&
                 signedIn != '${session.verifiedUserId}')) {
           throw const _TimelineWebsiteLoginRequired('无法确认好友动态的网页登录身份，请重新验证');
         }
@@ -269,11 +205,9 @@ class CommunityTimeline {
         final path = owner == null
             ? '/timeline'
             : '/user/${Uri.encodeComponent(owner)}/timeline';
-        source = await _requests.getHtml(
+        source = await _getHtml(
           path,
           query: {'type': 'all', 'page': page},
-          // Offset pages shift when new events arrive; never reuse an older
-          // page 2 beneath a fresh page 1.
           refresh: true,
         );
       }
@@ -285,8 +219,6 @@ class CommunityTimeline {
         page: page,
         owner: owner == null ? null : _timelineOwner(owner),
       );
-      // Restore the website's first page on the next launch, rather than the
-      // last (possibly days-old) P1 fallback.
       if (page == 1 && username?.trim().isNotEmpty != true) {
         try {
           await _writeTimelineSnapshot(
@@ -315,8 +247,7 @@ class CommunityTimeline {
       return CommunityTimelinePageResult.api(
         items,
         websiteLoginRequired: loginRequired,
-        notice:
-            '未能读取网站最新动态，当前内容可能滞后。${error.toString().replaceFirst('Exception: ', '')}',
+        notice: '未能读取网站最新动态，当前内容可能滞后。${cleanErrorMessage(error)}',
       );
     }
   }
@@ -327,12 +258,12 @@ class CommunityTimeline {
     int? until,
     bool refresh = false,
   }) async {
-    final identity = _account.identityRevision;
-    final contentRevision = _account.contentRevision;
+    final identity = _identityRevision;
+    final contentRevision = _contentRevision;
     final path = mode == CommunityTimelineMode.me
-        ? '/users/${Uri.encodeComponent(_account.requireCurrentUsername())}/timeline'
+        ? '/users/${Uri.encodeComponent(_requireCurrentUsername())}/timeline'
         : '/timeline';
-    final data = await _requests.getJsonList(
+    final data = await _getJsonList(
       path,
       query: {
         if (mode != CommunityTimelineMode.me) 'mode': mode.name,
@@ -341,8 +272,7 @@ class CommunityTimeline {
       },
       refresh: refresh,
     );
-    if (identity != _account.identityRevision ||
-        contentRevision != _account.contentRevision) {
+    if (identity != _identityRevision || contentRevision != _contentRevision) {
       throw const FormatException('账号或内容偏好已变化，请刷新动态');
     }
     if (until == null) {
@@ -354,13 +284,13 @@ class CommunityTimeline {
         newest: first is Map && first['id'] is int ? first['id'] as int : 0,
         website: false,
       );
-      if (identity != _account.identityRevision ||
-          contentRevision != _account.contentRevision) {
-        await _snapshots.removeTimeline();
+      if (identity != _identityRevision ||
+          contentRevision != _contentRevision) {
+        await _removeTimelineSnapshots();
         throw const FormatException('账号或内容偏好已变化，请刷新动态');
       }
     }
-    return _decodeCachedTimeline(mode, data);
+    return decodeCachedTimeline(mode, data);
   }
 
   /// Public timeline for any username (user profile surface).
@@ -372,20 +302,18 @@ class CommunityTimeline {
     String? fallbackAvatarUrl,
     String? fallbackNickname,
   }) async {
-    final identity = _account.identityRevision;
-    final contentRevision = _account.contentRevision;
+    final identity = _identityRevision;
+    final contentRevision = _contentRevision;
     final value = username.trim();
     if (value.isEmpty) return const [];
-    final data = await _requests.getJsonList(
+    final data = await _getJsonList(
       '/users/${Uri.encodeComponent(value)}/timeline',
       query: {'limit': limit.clamp(1, 30), 'until': ?until},
       refresh: refresh,
     );
-    if (identity != _account.identityRevision ||
-        contentRevision != _account.contentRevision) {
+    if (identity != _identityRevision || contentRevision != _contentRevision) {
       throw const FormatException('账号或内容偏好已变化，请刷新动态');
     }
-    // Same shape as the own-timeline endpoint: no `user` object per item.
     return _p1Parser.parseTimeline(
       data,
       fallbackUsername: value,
@@ -397,23 +325,21 @@ class CommunityTimeline {
   Future<List<CommunityTimelineReply>> loadTimelineReplies(
     int timelineId, {
     bool refresh = false,
-  }) async {
-    final data = await _requests.getJsonList(
-      '/timeline/$timelineId/replies',
-      refresh: refresh,
-    );
-    return _p1Parser.parseTimelineReplies(data);
-  }
+  }) async => _p1Parser.parseTimelineReplies(
+    await _getJsonList('/timeline/$timelineId/replies', refresh: refresh),
+  );
 
   Future<void> postTimeline({
     required String content,
     required String turnstileToken,
   }) async {
-    _account.requireAuthentication();
-    final token = requireCommunityTurnstileToken(turnstileToken);
-    await _requests.postJson(
+    _requireAuthentication();
+    await _postJson(
       '/timeline',
-      data: {'content': content, 'turnstileToken': token},
+      data: {
+        'content': content,
+        'turnstileToken': _requireTurnstileToken(turnstileToken),
+      },
     );
   }
 
@@ -423,11 +349,14 @@ class CommunityTimeline {
     required String turnstileToken,
     int? replyTo,
   }) async {
-    _account.requireAuthentication();
-    final token = requireCommunityTurnstileToken(turnstileToken);
-    await _requests.postJson(
+    _requireAuthentication();
+    await _postJson(
       '/timeline/$timelineId/replies',
-      data: {'content': content, 'turnstileToken': token, 'replyTo': ?replyTo},
+      data: {
+        'content': content,
+        'turnstileToken': _requireTurnstileToken(turnstileToken),
+        'replyTo': ?replyTo,
+      },
     );
   }
 }

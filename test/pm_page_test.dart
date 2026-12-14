@@ -1,4 +1,4 @@
-import 'package:mubangumi/state/pm_contacts_controller.dart';
+import 'package:mubangumi/features/pm/pm_providers.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'support/memory_pm_draft_repository.dart';
@@ -11,9 +11,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/website_session.dart';
-import 'package:mubangumi/core/network/pm_service.dart';
+import 'package:mubangumi/features/pm/data/pm_service.dart';
 import 'package:mubangumi/models/pm_models.dart';
-import 'package:mubangumi/screens/pm_page.dart';
+import 'package:mubangumi/features/pm/presentation/pm_page.dart';
 import 'package:mubangumi/state/website_session_controller.dart';
 
 void main() {

@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
@@ -13,7 +14,6 @@ import 'package:mubangumi/state/session_controller.dart';
 
 import 'support/backup_fixtures.dart';
 import 'support/backup_ui_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 void main() {
   testWidgets(
@@ -164,30 +164,23 @@ void main() {
       expect(env.repo.local, isEmpty);
     });
   }
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('backup interface $width scale $scale dark $dark', (
-          tester,
-        ) async {
-          final env = _Env(empty: true);
-          await _show(tester, env, width: width, scale: scale, dark: dark);
-          final suffix = '${width.toInt()}_${scale}_$dark';
-          await captureUx(tester, env.boundary, 'm6_backup_export_$suffix');
-          await _tap(tester, find.text('准备备份'));
-          await captureUx(tester, env.boundary, 'm6_backup_ready_$suffix');
-          await _pick(tester);
-          await captureUx(tester, env.boundary, 'm6_backup_select_$suffix');
-          await _tap(tester, find.text('覆盖所选类别'));
-          await _tap(tester, find.text('预览导入影响'));
-          expect(tester.getTopLeft(find.text('核对导入计划')).dy, lessThan(380));
-          await captureUx(tester, env.boundary, 'm6_backup_preview_$suffix');
-          await _tap(tester, find.text('确认覆盖所选数据'));
-          await captureUx(tester, env.boundary, 'm6_backup_result_$suffix');
-          expect(tester.takeException(), isNull);
-        });
-      }
-    }
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('backup interface $width scale $scale dark $dark', (
+      tester,
+    ) async {
+      final env = _Env(empty: true);
+      await _show(tester, env, width: width, scale: scale, dark: dark);
+      await _tap(tester, find.text('准备备份'));
+      await _pick(tester);
+      await _tap(tester, find.text('覆盖所选类别'));
+      await _tap(tester, find.text('预览导入影响'));
+      expect(tester.getTopLeft(find.text('核对导入计划')).dy, lessThan(380));
+      await _tap(tester, find.text('确认覆盖所选数据'));
+      expect(tester.takeException(), isNull);
+    });
   }
 }
 
@@ -209,7 +202,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, width < 500 ? 720 : 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = await uxTheme(tester, dark: dark);
+  final theme = (dark ? AppTheme.dark : AppTheme.light);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [

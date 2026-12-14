@@ -1,22 +1,20 @@
-import '../core/sharing/export_files.dart';
-import '../core/sharing/image_export.dart';
-import 'bounded_image.dart';
-import 'brand_qr.dart';
-import '../core/theme/anime_icon.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/json_parse.dart';
+import '../core/sharing/export_files.dart';
+import '../core/sharing/image_export.dart';
 import '../core/social/friend_qr.dart';
 import '../core/social/friend_qr_export.dart';
-import '../models/bangumi_models.dart';
+import '../core/theme/anime_icon.dart';
 import '../core/theme/app_tokens.dart';
-
-Future<void> showMyFriendQrSheet(BuildContext context, BangumiUser user) {
-  return showFriendQrSheet(context, user, mine: true);
-}
+import '../models/bangumi_models.dart';
+import 'app_ui.dart';
+import 'bounded_image.dart';
+import 'brand_qr.dart';
 
 Future<void> showFriendQrSheet(
   BuildContext context,
@@ -55,43 +53,29 @@ class _FriendQrSheetState extends State<_FriendQrSheet> {
           await file.readAsBytes(),
           path.split(Platform.pathSeparator).last,
         );
-        if (mounted && message != null) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(message)));
-        }
+        if (mounted && message != null) showSnackMessage(context, message);
       } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('保存到相册失败，请重试')));
-        }
+        if (mounted) showSnackMessage(context, '保存到相册失败，请重试');
       }
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('已保存：$path'),
-          action: SnackBarAction(
-            label: '打开位置',
-            onPressed: () => ExportFiles.reveal(path),
-          ),
-        ),
-      );
+    showSnackMessage(
+      context,
+      '已保存：$path',
+      action: SnackBarAction(
+        label: '打开位置',
+        onPressed: () => ExportFiles.reveal(path),
+      ),
+    );
   }
 
   Future<void> _share() async {
     final file = await _exportPng();
     if (file == null || !mounted) return;
-    final box = context.findRenderObject() as RenderBox?;
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'image/png')],
       text: '用 MuBangumi 扫描添加 @${widget.user.username}',
-      sharePositionOrigin: box == null
-          ? null
-          : box.localToGlobal(Offset.zero) & box.size,
+      sharePositionOrigin: sharePositionOriginOf(context),
     );
   }
 
@@ -107,15 +91,7 @@ class _FriendQrSheetState extends State<_FriendQrSheet> {
         bytes: bytes,
       );
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(error.toString().replaceFirst('Exception: ', '')),
-            ),
-          );
-      }
+      if (mounted) showSnackMessage(context, cleanErrorMessage(error));
       return null;
     } finally {
       if (mounted) setState(() => _busy = false);

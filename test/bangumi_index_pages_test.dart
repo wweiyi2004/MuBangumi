@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +11,6 @@ import 'package:mubangumi/screens/bangumi_index_pages.dart';
 import 'package:mubangumi/state/service_providers.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'support/pm_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 void main() {
   testWidgets(
@@ -22,7 +22,7 @@ void main() {
       final service = _Indexes(ownerId: 1);
       SubjectRoute? opened;
       final key = GlobalKey();
-      final theme = await uxTheme(tester, dark: false);
+      final theme = AppTheme.light;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -61,7 +61,6 @@ void main() {
       }
       expect(find.text('中文作品'), findsOneWidget);
       expect(find.textContaining('温柔的推荐语', findRichText: true), findsOneWidget);
-      await captureUx(tester, key, 'bangumi-index-detail');
       await tester.tap(find.text('全部条目'));
       await tester.pumpAndSettle();
       expect(service.animeOnly, isFalse);

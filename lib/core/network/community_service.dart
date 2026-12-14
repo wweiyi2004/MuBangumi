@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -5,27 +7,23 @@ import '../../models/account_content_preferences.dart';
 import '../../models/bangumi_index.dart';
 import '../../models/bangumi_models.dart';
 import '../../models/community_models.dart';
+import '../../models/community_topic_submission.dart';
 import '../auth/website_identity.dart';
 import '../auth/website_session.dart';
 import '../diagnostics/account_diagnostics.dart';
+import '../json_parse.dart';
 import '../storage/community_cache.dart';
 import 'account_diagnostics_interceptor.dart';
+import 'async_cache.dart';
+import 'bangumi_smiles.dart';
 import 'bangumi_user_agent.dart';
-import 'community/community_account.dart';
-import 'community/community_blogs.dart';
-import 'community/community_friends.dart';
-import 'community/community_group_publication.dart';
-import 'community/community_groups.dart';
-import 'community/community_indexes.dart';
-import 'community/community_mono_collections.dart';
-import 'community/community_notices.dart';
-import 'community/community_requests.dart';
-import 'community/community_snapshots.dart';
-import 'community/community_timeline.dart';
-import 'community/community_topic_reads.dart';
-import 'community/community_topic_writes.dart';
+import 'community/community_request_errors.dart';
 import 'community_html_parser.dart';
 import 'community_p1_parser.dart';
+import 'community_timeline_html_parser.dart';
+import 'community_website_client.dart';
+import 'community_write_client.dart';
+import 'pm_html_parser.dart';
 
 export 'community/community_request_errors.dart'
     show
@@ -34,11 +32,14 @@ export 'community/community_request_errors.dart'
         looksLikeWebsiteLoginPage,
         PrivateGroupMembershipException;
 
-/// Per-account entry point for the community network operations.
-class CommunityService {
-  /// Hard stop so two large public friend lists cannot walk unbounded P1 pages.
-  static const maxFriendPages = 100;
-  CommunityService({
+part 'community/community_content.dart';
+part 'community/community_groups.dart';
+part 'community/community_social.dart';
+part 'community/community_timeline.dart';
+part 'community/community_topics.dart';
+
+abstract class _CommunityServiceBase {
+  _CommunityServiceBase({
     Dio? htmlDio,
     Dio? p1Dio,
     WebsiteSessionStore? sessionStore,
@@ -86,28 +87,8 @@ class CommunityService {
   Future<WebsiteSessionSnapshot> Function()? websiteSessionGuard;
   WebsiteSessionFailureReporter? onWebsiteSessionFailure;
 
-  @visibleForTesting
-  CommunityService.test({
-    Dio? htmlDio,
-    Dio? p1Dio,
-    WebsiteSessionStore? sessionStore,
-    CommunityCache? cache,
-  }) : this(
-         htmlDio: htmlDio,
-         p1Dio: p1Dio,
-         sessionStore: sessionStore,
-         cache: cache,
-       );
-
-  void dispose() {
-    _account.invalidateIdentity();
-    _htmlDio.close(force: true);
-    _p1Dio.close(force: true);
-    _requests.clearHtml();
-    _requests.clearJson();
-    _friends.clearCache();
-    _account.dispose();
-  }
+  /// Called once on HTTP 401; return true if a new token was applied.
+  Future<bool> Function()? onUnauthorizedRefresh;
 
   final Dio _htmlDio;
   final Dio _p1Dio;
@@ -115,160 +96,82 @@ class CommunityService {
   final WebsiteSessionStore _sessionStore;
   final CommunityCache _persistentCache;
 
-  // Read the current hook each time the client needs it.
-  late final _account = CommunityAccount(
-    p1Dio: _p1Dio,
-    sessionStore: _sessionStore,
-    isAuthenticated: () => isAuthenticated,
-    readWebsiteSessionGuard: () => websiteSessionGuard,
-  );
-  late final _requests = CommunityRequests(
-    htmlDio: _htmlDio,
-    p1Dio: _p1Dio,
-    diagnostics: _diagnostics,
-    readIdentity: () => _account.identityRevision,
-    checkIdentity: _account.checkIdentity,
-    requireAuthentication: _account.requireAuthentication,
-    isAuthenticated: () => isAuthenticated,
-    requireSession: _account.requireWebsiteSession,
-    readUnauthorizedRefresh: () => onUnauthorizedRefresh,
-    readFailureReporter: () => onWebsiteSessionFailure,
-  );
-  late final _snapshots = CommunitySnapshots(
-    cache: _persistentCache,
-    readIdentity: () => _account.identityRevision,
-    readUsername: () => _account.username,
-    isAuthenticated: () => isAuthenticated,
-  );
-  late final _preferences = CommunityAccountPreferences(
-    account: _account,
-    requests: _requests,
-    refreshContent: refreshContentAfterPreferenceChange,
-  );
-  late final _indexes = CommunityIndexes(
-    account: _account,
-    requests: _requests,
-  );
   final _htmlParser = CommunityHtmlParser();
   final _p1Parser = CommunityP1Parser();
-
-  late final _monoCollections = CommunityMonoCollections(
-    account: _account,
-    requests: _requests,
-    snapshots: _snapshots,
+  final _accountChanges = ValueNotifier<String?>(null);
+  final _contentPreferencesChanges = ValueNotifier<int>(0);
+  final _cacheOwners = <String>{};
+  final _htmlCache = AsyncCache<String>(
+    maxAge: const Duration(minutes: 2),
+    maxEntries: 400,
+    maxWeight: 8 * 1024 * 1024,
+    weightOf: estimateJsonCacheWeight,
   );
-  late final _blogs = CommunityBlogs(
-    account: _account,
-    requests: _requests,
-    snapshots: _snapshots,
-    p1Parser: _p1Parser,
-    canEditBlog: canEditBlog,
-    loadUserBlogs: loadUserBlogs,
-    loadBlog: loadBlog,
-  );
-
-  late final _friends = CommunityFriends(
-    account: _account,
-    requests: _requests,
-    snapshots: _snapshots,
-    maxFriendPages: maxFriendPages,
-    loadFriends: loadFriends,
-    addFriend: addFriend,
-  );
-  late final _notices = CommunityNotices(
-    account: _account,
-    requests: _requests,
-    p1Parser: _p1Parser,
-    loadTopic: loadTopic,
-    parseReplyId: parseReplyId,
+  final _jsonCache = AsyncCache<Object>(
+    maxAge: const Duration(minutes: 2),
+    maxEntries: 400,
+    maxWeight: 8 * 1024 * 1024,
+    weightOf: estimateJsonCacheWeight,
   );
 
-  late final _groups = CommunityGroups(
-    account: _account,
-    requests: _requests,
-    snapshots: _snapshots,
-    p1Parser: _p1Parser,
+  int _identityRevision = 0;
+  int _contentRevision = 0;
+  int _groupMembershipRevision = 0;
+  String? _currentUsername;
+  String _currentNickname = '';
+  String _currentAvatarUrl = '';
+
+  late final _writes = CommunityWriteClient(
+    dio: _p1Dio,
+    readIdentity: () => _identityRevision,
+    isAuthenticated: () => isAuthenticated,
+    refresh: () async => await onUnauthorizedRefresh?.call() ?? false,
+    diagnostics: _diagnostics,
   );
-  late final _groupPublication = CommunityGroupPublication(
-    account: _account,
-    requests: _requests,
-    createdGroupTopic: createdGroupTopic,
-    findSubmittedGroupTopic: findSubmittedGroupTopic,
+  late final _website = CommunityWebsiteClient(
+    dio: _htmlDio,
+    readIdentity: () => _identityRevision,
+    requireSession: _requireWebsiteSession,
+    readFailureReporter: () => onWebsiteSessionFailure,
   );
 
-  late final _topicReads = CommunityTopicReads(
-    account: _account,
-    requests: _requests,
-    snapshots: _snapshots,
-    p1Parser: _p1Parser,
-    htmlParser: _htmlParser,
-    readGroupContext: () => _groups.groupContext,
-    checkGroupContext: _groups.checkContext,
-    resolveTopicId: resolveTopicId,
-  );
-  late final _topicWrites = CommunityTopicWrites(
-    account: _account,
-    requests: _requests,
-    canManagePost: canManagePost,
-    resolveTopicId: resolveTopicId,
-    parseReplyId: parseReplyId,
-  );
+  int get identityRevision => _identityRevision;
+  ValueListenable<String?> get accountChanges => _accountChanges;
+  ValueListenable<int> get contentPreferencesChanges =>
+      _contentPreferencesChanges;
+  bool get isAuthenticated =>
+      _p1Dio.options.headers['Authorization']?.toString().isNotEmpty == true;
+  String? get currentUsername => _currentUsername;
 
-  late final _timeline = CommunityTimeline(
-    account: _account,
-    requests: _requests,
-    snapshots: _snapshots,
-    p1Parser: _p1Parser,
-    canDeleteTimeline: canDeleteTimeline,
-    decodeCachedTimeline: decodeCachedTimeline,
-    loadFreshTimelinePage: loadFreshTimelinePage,
-    loadTimeline: loadTimeline,
-    loadUserTimeline: loadUserTimeline,
-  );
+  void _clearFriendsCache();
+
+  void dispose() {
+    _identityRevision++;
+    _htmlDio.close(force: true);
+    _p1Dio.close(force: true);
+    _htmlCache.clear();
+    _jsonCache.clear();
+    _clearFriendsCache();
+    _accountChanges.dispose();
+    _contentPreferencesChanges.dispose();
+  }
 
   void releaseMemory() {
-    _requests.releaseMemory();
-    _friends.clearCache();
+    _htmlCache.clearCompleted();
+    _jsonCache.clearCompleted();
+    _clearFriendsCache();
   }
 
-  /// A website membership operation must not reuse a pre-operation API read.
-  void invalidateGroupMembership() => _groups.invalidateGroupMembership();
-
-  int get identityRevision => _account.identityRevision;
-
-  ValueListenable<String?> get accountChanges => _account.accountChanges;
-  ValueListenable<int> get contentPreferencesChanges =>
-      _account.contentPreferencesChanges;
-
-  Future<AccountContentPreferences> loadContentPreferences() =>
-      _preferences.loadContentPreferences();
-
-  Future<AccountContentPreferences> setNsfwPreference(bool enabled) =>
-      _preferences.setNsfwPreference(enabled);
-
-  /// Also used after the user saves through the official website fallback.
-  Future<void> refreshContentAfterPreferenceChange() async {
-    _account.requireAuthentication();
-    final identity = _account.identityRevision;
-    _account.invalidateContent();
-    _requests.clearJson();
-    _requests.clearHtml();
-    await _snapshots.removeTimeline();
-    if (identity == _account.identityRevision && isAuthenticated) {
-      _account.notifyContentPreferencesChanged();
-    }
-  }
-
-  /// Called once on HTTP 401; return true if a new token was applied.
-  Future<bool> Function()? onUnauthorizedRefresh;
-
-  bool get isAuthenticated => _account.hasAccessToken;
-
-  String? get currentUsername => _account.username;
   void setAccessToken(String? token) {
-    _account.setAccessToken(token);
-    _requests.clearJson();
-    _friends.clearCache();
+    final wasAuthenticated = isAuthenticated;
+    if (token == null || token.trim().isEmpty) {
+      _p1Dio.options.headers.remove('Authorization');
+    } else {
+      _p1Dio.options.headers['Authorization'] = 'Bearer ${token.trim()}';
+    }
+    if (wasAuthenticated != isAuthenticated) _identityRevision++;
+    _jsonCache.clear();
+    _clearFriendsCache();
   }
 
   void setCurrentUsername(
@@ -276,24 +179,361 @@ class CommunityService {
     String nickname = '',
     String avatarUrl = '',
   }) {
-    _account.setCurrentUsername(
-      username,
-      nickname: nickname,
-      avatarUrl: avatarUrl,
-      invalidateCaches: () {
-        _requests.clearJson();
-        _requests.clearHtml();
-        _friends.clearCache();
-      },
-      rememberOwner: _snapshots.rememberOwner,
-    );
+    final value = username?.trim() ?? '';
+    if ((_currentUsername ?? '') != value) {
+      _identityRevision++;
+      _jsonCache.clear();
+      _htmlCache.clear();
+      _clearFriendsCache();
+    }
+    _currentUsername = value.isEmpty ? null : value;
+    if (value.isNotEmpty) _cacheOwners.add(value);
+    _currentNickname = value.isEmpty ? '' : nickname.trim();
+    _currentAvatarUrl = value.isEmpty ? '' : avatarUrl.trim();
+    _accountChanges.value = _currentUsername;
   }
 
   Future<void> clearAccountCache() async {
-    _requests.clearJson();
-    _requests.clearHtml();
-    return _snapshots.clearAccountData(afterClear: _friends.clearCache);
+    _jsonCache.clear();
+    _htmlCache.clear();
+    for (final owner in _cacheOwners) {
+      await _persistentCache.removePrefix(_cachePrefix(owner));
+    }
+    _cacheOwners.clear();
+    await _persistentCache.clearAccountData();
+    _clearFriendsCache();
   }
+
+  /// Also used after the user saves through the official website fallback.
+  Future<void> refreshContentAfterPreferenceChange() async {
+    _requireAuthentication();
+    final identity = _identityRevision;
+    _contentRevision++;
+    _jsonCache.clear();
+    _htmlCache.clear();
+    await _removeTimelineSnapshots();
+    if (identity == _identityRevision && isAuthenticated) {
+      _contentPreferencesChanges.value++;
+    }
+  }
+
+  void _checkIdentity(int identity) {
+    if (identity != _identityRevision) {
+      throw const FormatException('登录账号已变化，请重新操作');
+    }
+  }
+
+  void _requireAuthentication() {
+    if (!isAuthenticated) throw Exception('请先登录 Bangumi');
+  }
+
+  String _requireCurrentUsername() {
+    final username = _currentUsername;
+    if (username == null) throw Exception('无法识别当前登录用户');
+    return username;
+  }
+
+  Future<WebsiteSessionSnapshot> _requireWebsiteSession() async {
+    if (websiteSessionGuard case final guard?) return await guard();
+    final snapshot = await _sessionStore.read();
+    final header = snapshot?.cookieHeader.trim() ?? '';
+    if (snapshot == null || header.isEmpty || !snapshot.hasSessionCookies) {
+      throw const WebsiteAccessException(
+        WebsiteAccessStatus.missing,
+        '该小组为私密小组，需要走网站通道发帖或回复：请先在「我的 → 设置 → Bangumi 账号」中完成登录后重试',
+      );
+    }
+    return snapshot;
+  }
+
+  // --- Persistent snapshot helpers ---
+
+  String _cachePrefix(String owner) =>
+      'community-v2:${Uri.encodeComponent(owner.toLowerCase())}:';
+
+  String _snapshotKey(String key) =>
+      '${_cachePrefix(_currentUsername ?? 'public')}$key';
+
+  Future<Map<String, dynamic>?> _readSnapshot(String key) async {
+    if (isAuthenticated && _currentUsername == null) return null;
+    final revision = _identityRevision;
+    final value = await _persistentCache.readJson(_snapshotKey(key));
+    return revision == _identityRevision ? value : null;
+  }
+
+  Future<void> _writeSnapshot(
+    String key,
+    Map<String, dynamic> value, {
+    required int identity,
+    bool accountScoped = false,
+  }) async {
+    if (identity != _identityRevision) return;
+    if (isAuthenticated && _currentUsername == null) return;
+    final scoped = _snapshotKey(key);
+    await _persistentCache.writeJson(
+      scoped,
+      value,
+      accountScoped: accountScoped,
+    );
+    if (identity != _identityRevision) await _persistentCache.remove(scoped);
+  }
+
+  Future<void> _removeTimelineSnapshots() async {
+    final keys = [
+      for (final mode in CommunityTimelineMode.values)
+        _snapshotKey('timeline:${mode.name}'),
+    ];
+    for (final key in keys) {
+      await _persistentCache.remove(key);
+    }
+  }
+
+  Future<void> _removeSnapshotPrefix(String key) => _persistentCache
+      .removePrefix('${_cachePrefix(_currentUsername ?? 'public')}$key');
+
+  // --- Shared HTTP / P1 / HTML request helpers ---
+
+  Future<Object?> _nativeWrite(
+    String method,
+    String path, {
+    Map<String, dynamic> data = const {},
+    bool accountPreferences = false,
+  }) async {
+    _requireAuthentication();
+    try {
+      return await _writes.send(method, path, data: data);
+    } on DioException catch (error) {
+      if (method == 'POST' &&
+          (error.response == null || (error.response?.statusCode ?? 0) >= 500)) {
+        throw CommunitySubmissionUncertain(communityPostErrorMessage(error));
+      }
+      if (accountPreferences) {
+        throw AccountContentPreferencesException(error.response?.statusCode);
+      }
+      if (method == 'POST') {
+        throw CommunitySubmissionRejected(communityPostErrorMessage(error));
+      }
+      throw Exception(communityPostErrorMessage(error));
+    }
+  }
+
+  Future<String> _getHtml(
+    String path, {
+    Map<String, dynamic>? query,
+    bool refresh = false,
+  }) async {
+    final uri = Uri.parse(
+      path,
+    ).replace(queryParameters: _stringQuery(query));
+    return _htmlCache.get('$uri', () async {
+      try {
+        final response = await _htmlDio.get<String>(
+          path,
+          queryParameters: query,
+        );
+        final html = response.data ?? '';
+        if (html.isEmpty) throw const FormatException('Bangumi 返回了空页面');
+        return html;
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        throw Exception(
+          status == null ? '无法连接 Bangumi 社区' : 'Bangumi 社区请求失败（$status）',
+        );
+      }
+    }, refresh: refresh);
+  }
+
+  Future<Map<String, dynamic>> _getJson(
+    String path, {
+    Map<String, dynamic>? query,
+    bool refresh = false,
+  }) async {
+    final identity = _identityRevision;
+    final uri = Uri.parse(
+      path,
+    ).replace(queryParameters: _stringQuery(query));
+    final result =
+        await _jsonCache.get(
+              '$uri',
+              () => _fetchP1<Map<String, dynamic>>(path, query: query),
+              refresh: refresh,
+            )
+            as Map<String, dynamic>;
+    _checkIdentity(identity);
+    return result;
+  }
+
+  Future<List<dynamic>> _getJsonList(
+    String path, {
+    Map<String, dynamic>? query,
+    bool refresh = false,
+  }) async {
+    final identity = _identityRevision;
+    final uri = Uri.parse(
+      path,
+    ).replace(queryParameters: _stringQuery(query));
+    final result =
+        await _jsonCache.get(
+              'list:$uri',
+              () => _fetchP1<List<dynamic>>(path, query: query),
+              refresh: refresh,
+            )
+            as List<dynamic>;
+    _checkIdentity(identity);
+    return result;
+  }
+
+  Future<T> _fetchP1<T>(
+    String path, {
+    Map<String, dynamic>? query,
+    bool retriedAuth = false,
+    int? identity,
+  }) async {
+    identity ??= _identityRevision;
+    DioException? lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      _checkIdentity(identity);
+      try {
+        final response = await _p1Dio.get<T>(
+          '/p1$path',
+          queryParameters: query,
+        );
+        _checkIdentity(identity);
+        final json = response.data;
+        if (json == null) throw const FormatException('Bangumi 返回了空数据');
+        return json;
+      } on DioException catch (error) {
+        _checkIdentity(identity);
+        lastError = error;
+        if (!retriedAuth &&
+            CommunityWriteClient.isCredentialFailure(error) &&
+            onUnauthorizedRefresh != null) {
+          final refreshed = await onUnauthorizedRefresh!();
+          _checkIdentity(identity);
+          if (refreshed) {
+            return _fetchP1<T>(
+              path,
+              query: query,
+              retriedAuth: true,
+              identity: identity,
+            );
+          }
+        }
+        final status = error.response?.statusCode;
+        if (attempt >= 2 ||
+            !(status == null ||
+                status == 429 ||
+                status >= 500 ||
+                error.type == DioExceptionType.unknown)) {
+          break;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+      }
+    }
+    throw Exception(communityErrorMessage(lastError?.response?.statusCode));
+  }
+
+  Future<Object?> _postJson(
+    String path, {
+    Map<String, dynamic> data = const {},
+  }) async {
+    try {
+      return await _writes.send('POST', path, data: data);
+    } on DioException catch (error) {
+      if (_isPrivateGroupError(error, requireGroupsPath: true, path: path)) {
+        throw PrivateGroupMembershipException(
+          privateCommunityGroupName(error.response?.data) ?? '',
+        );
+      }
+      if (error.response == null || (error.response?.statusCode ?? 0) >= 500) {
+        throw const CommunitySubmissionUncertain('提交结果暂未确认，请先核对结果，避免重复发送');
+      }
+      throw CommunitySubmissionRejected(communityPostErrorMessage(error));
+    }
+  }
+
+  Future<void> _putJson(
+    String path, {
+    Map<String, dynamic> data = const {},
+  }) async {
+    try {
+      await _writes.send('PUT', path, data: data);
+    } on DioException catch (error) {
+      throw Exception(communityPostErrorMessage(error));
+    }
+  }
+
+  Future<void> _deleteJson(String path) async {
+    try {
+      await _writes.send('DELETE', path);
+    } on DioException catch (error) {
+      throw Exception(communityPostErrorMessage(error));
+    }
+  }
+
+  bool _isPrivateGroupError(
+    DioException error, {
+    bool requireGroupsPath = false,
+    String path = '',
+  }) {
+    final status = error.response?.statusCode;
+    if (status != 401 && status != 403) return false;
+    final data = error.response?.data;
+    if (privateCommunityGroupName(data) != null) return true;
+    return (!requireGroupsPath || path.startsWith('/groups/')) &&
+        data is Map &&
+        data['code'] == 'NOT_ALLOWED' &&
+        (data['message']?.toString().toLowerCase().contains(
+              'join group first',
+            ) ??
+            false);
+  }
+
+  (int, int, int) get _groupContext =>
+      (_identityRevision, _groupMembershipRevision, _contentRevision);
+
+  void _checkGroupContext((int, int, int) context) {
+    if (context != _groupContext) {
+      throw const FormatException('账号或小组状态已变化，请刷新小组');
+    }
+  }
+
+  Map<String, String>? _stringQuery(Map<String, dynamic>? query) =>
+      query?.map((key, value) => MapEntry(key, value.toString()));
+
+  // Forward declarations used across domain mixins so overrides dispatch via this.
+  Future<CommunityTopicDetail> loadTopic(
+    CommunityTopic topic, {
+    bool refresh = false,
+  });
+}
+
+/// Per-account entry point for the community network operations.
+class CommunityService extends _CommunityServiceBase
+    with
+        _CommunityContentMixin,
+        _CommunityGroupsMixin,
+        _CommunityTopicsMixin,
+        _CommunitySocialMixin,
+        _CommunityTimelineMixin {
+  /// Hard stop so two large public friend lists cannot walk unbounded P1 pages.
+  static const maxFriendPages = 100;
+
+  CommunityService({
+    super.htmlDio,
+    super.p1Dio,
+    super.sessionStore,
+    super.cache,
+    super.diagnostics,
+  });
+
+  @visibleForTesting
+  CommunityService.test({
+    super.htmlDio,
+    super.p1Dio,
+    super.sessionStore,
+    super.cache,
+  });
 
   /// HTML posts use ids like `post_3999409`; P1 uses bare integers.
   static int? parseReplyId(String raw) {
@@ -302,478 +542,26 @@ class CommunityService {
     final direct = int.tryParse(value);
     if (direct != null && direct > 0) return direct;
     final match = RegExp(r'(\d+)').firstMatch(value);
-    if (match == null) return null;
-    return int.tryParse(match.group(1)!);
+    return match == null ? null : int.tryParse(match.group(1)!);
   }
+}
 
-  Future<CommunityPageResult<BangumiIndex>> loadIndexes({
-    BangumiIndexMode mode = BangumiIndexMode.hot,
-    String? username,
-    int offset = 0,
-    int limit = 24,
-    bool refresh = false,
-  }) => _indexes.loadIndexes(
-    mode: mode,
-    username: username,
-    offset: offset,
-    limit: limit,
-    refresh: refresh,
-  );
+int _communityPageTotal(Map<String, dynamic> page) =>
+    (page['total'] as num?)?.toInt() ?? 0;
 
-  Future<BangumiIndex> loadIndex(int id, {bool refresh = false}) =>
-      _indexes.loadIndex(id, refresh: refresh);
+String _requireTurnstileToken(String token) {
+  final value = token.trim();
+  if (value.isEmpty) throw const FormatException('人机验证未完成，请重新点击发送');
+  return value;
+}
 
-  Future<CommunityPageResult<BangumiIndexEntry>> loadIndexEntries(
-    int id, {
-    int offset = 0,
-    int limit = 24,
-    bool animeOnly = true,
-    bool refresh = false,
-  }) => _indexes.loadIndexEntries(
-    id,
-    offset: offset,
-    limit: limit,
-    animeOnly: animeOnly,
-    refresh: refresh,
-  );
-
-  Future<int> saveIndex({
-    BangumiIndex? original,
-    required String title,
-    required String description,
-    required bool isPrivate,
-  }) => _indexes.saveIndex(
-    original: original,
-    title: title,
-    description: description,
-    isPrivate: isPrivate,
-  );
-
-  Future<void> collectIndex(int id, bool collected) =>
-      _indexes.collectIndex(id, collected);
-
-  Future<void> addIndexSubject(int id, int subjectId, {String comment = ''}) =>
-      _indexes.addIndexSubject(id, subjectId, comment: comment);
-
-  Future<void> updateIndexEntry(
-    int id,
-    BangumiIndexEntry entry, {
-    required int order,
-    required String comment,
-  }) => _indexes.updateIndexEntry(id, entry, order: order, comment: comment);
-
-  Future<void> removeIndexEntry(int id, int entryId) =>
-      _indexes.removeIndexEntry(id, entryId);
-
-  Future<void> deleteIndex(int id) => _indexes.deleteIndex(id);
-
-  Future<CommunityMonoCollection> loadMonoCollection(
-    CommunityTimelineTargetKind kind,
-    int id, {
-    bool refresh = false,
-  }) => _monoCollections.loadMonoCollection(kind, id, refresh: refresh);
-
-  Future<void> setMonoCollection(
-    CommunityTimelineTargetKind kind,
-    int id, {
-    required bool collected,
-  }) => _monoCollections.setMonoCollection(kind, id, collected: collected);
-
-  Future<CommunityPageResult<CommunityBlog>> loadUserBlogs(
-    String username, {
-    int offset = 0,
-    int limit = 20,
-    bool refresh = false,
-  }) => _blogs.loadUserBlogs(
-    username,
-    offset: offset,
-    limit: limit,
-    refresh: refresh,
-  );
-
-  Future<CommunityBlog> loadBlog(int id, {bool refresh = false}) =>
-      _blogs.loadBlog(id, refresh: refresh);
-
-  bool canEditBlog(CommunityBlog blog) => _blogs.canEditBlog(blog);
-
-  Future<void> saveBlog({
-    CommunityBlog? original,
-    required String title,
-    required String content,
-    required List<String> tags,
-    required bool isPublic,
-    String? turnstileToken,
-  }) => _blogs.saveBlog(
-    original: original,
-    title: title,
-    content: content,
-    tags: tags,
-    isPublic: isPublic,
-    turnstileToken: turnstileToken,
-  );
-
-  Future<String> loadUserBiography(String username, {bool refresh = false}) =>
-      _friends.loadUserBiography(username, refresh: refresh);
-
-  Future<CommunityPageResult<BangumiUser>> loadFriends(
-    String username, {
-    int limit = 30,
-    int offset = 0,
-    bool refresh = false,
-  }) => _friends.loadFriends(
-    username,
-    limit: limit,
-    offset: offset,
-    refresh: refresh,
-  );
-
-  /// Loads every public friend page for [username].
-  Future<List<BangumiUser>> loadAllFriends(
-    String username, {
-    bool refresh = false,
-    int pageSize = 30,
-  }) => _friends.loadAllFriends(username, refresh: refresh, pageSize: pageSize);
-
-  Future<void> addFriend(String username) => _friends.addFriend(username);
-
-  /// Accepts exactly the user carried by a P1 friend-request notice.
-  Future<void> acceptFriendRequest(BangumiNotice notice) =>
-      _friends.acceptFriendRequest(notice);
-
-  Future<void> removeFriend(String username) => _friends.removeFriend(username);
-
-  /// Returns whether [username] is already a friend.
-  ///
-  /// Uses `GET /p1/users/{username}` (`isFriend`) so it matches the same
-  /// username lookup as [addFriend], instead of walking a possibly nested
-  /// friends list.
-  Future<bool> isFriend(String username) => _friends.isFriend(username);
-
-  Future<bool?> readCachedFriendStatus(String username) =>
-      _friends.readCachedFriendStatus(username);
-
-  Future<void> cacheFriendStatus(String username, bool accepted) =>
-      _friends.cacheFriendStatus(username, accepted);
-
-  /// 电波提醒（P1 OAuth，无需网站 Cookie）。
-  Future<CommunityPageResult<BangumiNotice>> loadNotices({
-    int limit = 40,
-    bool unreadOnly = false,
-    bool refresh = false,
-  }) => _notices.loadNotices(
-    limit: limit,
-    unreadOnly: unreadOnly,
-    refresh: refresh,
-  );
-
-  /// Loads the reply excerpts referenced by a page of notices.
-  ///
-  /// Notices for the same topic share one request. Unsupported notice types,
-  /// deleted replies without visible content, and transient failures are
-  /// omitted so the notification list itself remains usable.
-  Future<Map<int, String>> loadNoticeContents(
-    Iterable<BangumiNotice> notices, {
-    bool refresh = false,
-    void Function(Map<int, String> contents, Set<int> completedIds)? onProgress,
-  }) => _notices.loadNoticeContents(
-    notices,
-    refresh: refresh,
-    onProgress: onProgress,
-  );
-
-  /// Mark notices read. Empty [ids] clears all unread.
-  Future<void> clearNotices({List<int> ids = const []}) =>
-      _notices.clearNotices(ids: ids);
-
-  Future<CommunityPageResult<CommunityGroup>?> readCachedGroups(
-    CommunityGroupMode mode,
-    CommunityGroupSort sort,
-  ) => _groups.readCachedGroups(mode, sort);
-
-  Future<CommunityPageResult<CommunityGroup>> loadGroupPage({
-    CommunityGroupMode mode = CommunityGroupMode.all,
-    CommunityGroupSort sort = CommunityGroupSort.members,
-    int limit = 20,
-    int offset = 0,
-    bool refresh = false,
-  }) => _groups.loadGroupPage(
-    mode: mode,
-    sort: sort,
-    limit: limit,
-    offset: offset,
-    refresh: refresh,
-  );
-
-  Future<CommunityGroupDetail?> readCachedGroupDetail(String slug) =>
-      _groups.readCachedGroupDetail(slug);
-
-  Future<CommunityGroupDetail> loadGroupPreview(String slug) =>
-      _groups.loadGroupPreview(slug);
-
-  Future<CommunityPageResult<CommunityTopic>> loadGroupTopics(
-    String slug, {
-    int offset = 0,
-    int limit = 20,
-    bool refresh = false,
-  }) => _groups.loadGroupTopics(
-    slug,
-    offset: offset,
-    limit: limit,
-    refresh: refresh,
-  );
-
-  Future<CommunityPageResult<CommunityUser>> loadGroupMembers(
-    String slug, {
-    int offset = 0,
-    int limit = 20,
-    int? role,
-    bool refresh = false,
-  }) => _groups.loadGroupMembers(
-    slug,
-    offset: offset,
-    limit: limit,
-    role: role,
-    refresh: refresh,
-  );
-
-  Future<CommunityGroupDetail> loadGroupDetail(
-    String slug, {
-    bool refresh = false,
-  }) => _groups.loadGroupDetail(slug, refresh: refresh);
-
-  Future<CommunityTopic> createGroupTopic({
-    required String slug,
-    required String title,
-    required String content,
-    required String turnstileToken,
-  }) => _groupPublication.createGroupTopic(
-    slug: slug,
-    title: title,
-    content: content,
-    turnstileToken: turnstileToken,
-  );
-
-  CommunityTopic createdGroupTopic({
-    required String slug,
-    required String title,
-    required int id,
-  }) => _groupPublication.createdGroupTopic(slug: slug, title: title, id: id);
-
-  /// Read-only reconciliation. A missing match is inconclusive (moderation,
-  /// indexing delay, or an older page), never permission to replay the POST.
-  Future<CommunityTopic?> findSubmittedGroupTopic({
-    required String slug,
-    required String title,
-    required String content,
-    required DateTime? attemptedAt,
-  }) => _groupPublication.findSubmittedGroupTopic(
-    slug: slug,
-    title: title,
-    content: content,
-    attemptedAt: attemptedAt,
-  );
-
-  Future<CommunityPageResult<CommunityTopic>?> readCachedTopics(
-    RakuenMode mode,
-  ) => _topicReads.readCachedTopics(mode);
-
-  Future<CommunityPageResult<CommunityTopic>> loadTopicPage(
-    RakuenMode mode, {
-    int limit = 20,
-    int offset = 0,
-    bool refresh = false,
-  }) => _topicReads.loadTopicPage(
-    mode,
-    limit: limit,
-    offset: offset,
-    refresh: refresh,
-  );
-
-  Future<CommunityTopicDetail> loadTopic(
-    CommunityTopic topic, {
-    bool refresh = false,
-  }) => _topicReads.loadTopic(topic, refresh: refresh);
-
-  /// Topics under a single subject (条目讨论).
-  Future<List<CommunityTopic>> loadTopicsForSubject(
-    int subjectId, {
-    int limit = 20,
-    int offset = 0,
-    bool refresh = false,
-  }) => _topicReads.loadTopicsForSubject(
-    subjectId,
-    limit: limit,
-    offset: offset,
-    refresh: refresh,
-  );
-
-  /// Prefer the numeric topic id; fall back to parsing web/rakuen URLs.
-  int? resolveTopicId(CommunityTopic topic) =>
-      _topicReads.resolveTopicId(topic);
-
-  Future<void> createSubjectTopic({
-    required int subjectId,
-    required String title,
-    required String content,
-    required String turnstileToken,
-  }) => _topicWrites.createSubjectTopic(
-    subjectId: subjectId,
-    title: title,
-    content: content,
-    turnstileToken: turnstileToken,
-  );
-
-  /// Read-back never interprets an absent match as permission to post again.
-  Future<int?> findSubmittedSubjectTopic({
-    required int subjectId,
-    required String title,
-    required String content,
-    required DateTime? attemptedAt,
-  }) => _topicWrites.findSubmittedSubjectTopic(
-    subjectId: subjectId,
-    title: title,
-    content: content,
-    attemptedAt: attemptedAt,
-  );
-
-  bool canManagePost(CommunityTopic topic, CommunityPost post) =>
-      _topicWrites.canManagePost(topic, post);
-
-  Future<void> editPost({
-    required CommunityTopic topic,
-    required CommunityPost post,
-    required String content,
-    String? title,
-  }) => _topicWrites.editPost(
-    topic: topic,
-    post: post,
-    content: content,
-    title: title,
-  );
-
-  Future<void> deletePost({
-    required CommunityTopic topic,
-    required CommunityPost post,
-  }) => _topicWrites.deletePost(topic: topic, post: post);
-
-  Future<void> replyToTopic({
-    required CommunityTopic topic,
-    required String content,
-    required String turnstileToken,
-    int? replyTo,
-  }) => _topicWrites.replyToTopic(
-    topic: topic,
-    content: content,
-    turnstileToken: turnstileToken,
-    replyTo: replyTo,
-  );
-
-  /// Adds, changes, or removes the signed-in user's reaction on a reply.
-  Future<void> updatePostReaction({
-    required CommunityTopic topic,
-    required CommunityPost post,
-    required int? value,
-  }) => _topicWrites.updatePostReaction(topic: topic, post: post, value: value);
-
-  Future<void> updateTimelineReaction(CommunityTimelineItem item, int? value) =>
-      _timeline.updateTimelineReaction(item, value);
-
-  bool canDeleteTimeline(CommunityTimelineItem item) =>
-      _timeline.canDeleteTimeline(item);
-
-  Future<void> deleteTimeline(CommunityTimelineItem item) =>
-      _timeline.deleteTimeline(item);
-
-  Future<int?> findSubmittedTimeline({
-    required String content,
-    required DateTime? attemptedAt,
-  }) => _timeline.findSubmittedTimeline(
-    content: content,
-    attemptedAt: attemptedAt,
-  );
-
-  Future<List<CommunityTimelineItem>?> readCachedTimeline(
-    CommunityTimelineMode mode,
-  ) => _timeline.readCachedTimeline(mode);
-
-  Future<CommunityTimelinePageResult?> readCachedTimelinePage(
-    CommunityTimelineMode mode,
-  ) => _timeline.readCachedTimelinePage(mode);
-
-  /// Cached own-timeline rows omit `user`; rebuild identity the same way
-  /// [loadTimeline] does for a live `/users/{username}/timeline` response.
-  @visibleForTesting
-  List<CommunityTimelineItem> decodeCachedTimeline(
-    CommunityTimelineMode mode,
-    List<dynamic> data,
-  ) => _timeline.decodeCachedTimeline(mode, data);
-
-  /// Read the classic site first: P1 inboxes can remain days behind the site.
-  /// On a failed first-page read, keep API data explicitly marked as stale.
-  /// A website pagination failure must not jump into a different API history.
-  Future<CommunityTimelinePageResult> loadFreshTimelinePage(
-    CommunityTimelineMode mode, {
-    String? username,
-    int? until,
-    int? websitePage,
-    bool refresh = false,
-  }) => _timeline.loadFreshTimelinePage(
-    mode,
-    username: username,
-    until: until,
-    websitePage: websitePage,
-    refresh: refresh,
-  );
-
-  Future<List<CommunityTimelineItem>> loadTimeline(
-    CommunityTimelineMode mode, {
-    int limit = 20,
-    int? until,
-    bool refresh = false,
-  }) => _timeline.loadTimeline(
-    mode,
-    limit: limit,
-    until: until,
-    refresh: refresh,
-  );
-
-  /// Public timeline for any username (user profile surface).
-  Future<List<CommunityTimelineItem>> loadUserTimeline(
-    String username, {
-    int limit = 12,
-    int? until,
-    bool refresh = false,
-    String? fallbackAvatarUrl,
-    String? fallbackNickname,
-  }) => _timeline.loadUserTimeline(
-    username,
-    limit: limit,
-    until: until,
-    refresh: refresh,
-    fallbackAvatarUrl: fallbackAvatarUrl,
-    fallbackNickname: fallbackNickname,
-  );
-
-  Future<List<CommunityTimelineReply>> loadTimelineReplies(
-    int timelineId, {
-    bool refresh = false,
-  }) => _timeline.loadTimelineReplies(timelineId, refresh: refresh);
-
-  Future<void> postTimeline({
-    required String content,
-    required String turnstileToken,
-  }) =>
-      _timeline.postTimeline(content: content, turnstileToken: turnstileToken);
-
-  Future<void> replyToTimeline({
-    required int timelineId,
-    required String content,
-    required String turnstileToken,
-    int? replyTo,
-  }) => _timeline.replyToTimeline(
-    timelineId: timelineId,
-    content: content,
-    turnstileToken: turnstileToken,
-    replyTo: replyTo,
+(DateTime, DateTime) _submissionMatchWindow(DateTime? attemptedAt) {
+  final now = DateTime.now().toUtc();
+  final moment = attemptedAt?.toUtc() ?? now;
+  return (
+    attemptedAt == null
+        ? moment.subtract(const Duration(hours: 24))
+        : moment.subtract(const Duration(seconds: 5)),
+    attemptedAt == null ? now : moment.add(const Duration(minutes: 5)),
   );
 }

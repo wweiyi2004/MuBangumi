@@ -1,3 +1,5 @@
+import 'bangumi_models.dart';
+
 enum RakuenMode {
   subjectTrending('热门', '条目讨论', false),
   subjectLatest('最新', '条目讨论', false),
@@ -668,6 +670,38 @@ class CommunityTimelineProgress {
 
   String get title => subjectNameCn.isNotEmpty ? subjectNameCn : subjectName;
   bool get isSingleEpisode => episode != null;
+
+  String get batchProgressText {
+    final parts = <String>[
+      if (volumeProgress != null)
+        '第 $volumeProgress${volumeTotal.isEmpty ? '' : '/$volumeTotal'} 卷',
+      if (episodeProgress != null)
+        '第 $episodeProgress${episodeTotal.isEmpty ? '' : '/$episodeTotal'} 话',
+    ];
+    return parts.isEmpty ? '更新了章节进度' : '进度 ${parts.join(' · ')}';
+  }
+
+  String get subtitleText => episode == null
+      ? batchProgressText
+      : [
+          episode!.shortLabel,
+          if (episode!.title.isNotEmpty) episode!.title,
+        ].join(' · ');
+
+  Subject toSubject() => Subject(
+    id: subjectId,
+    name: subjectName,
+    nameCn: subjectNameCn,
+    imageUrl: imageUrl,
+    summary: '',
+    episodeCount: int.tryParse(episodeTotal) ?? 0,
+    score: score,
+    rank: rank,
+    date: episode?.airDate ?? '',
+    type: SubjectType.fromValue(
+      subjectType == 0 ? SubjectType.anime.value : subjectType,
+    ),
+  );
 }
 
 class CommunityTimelineEpisode {
@@ -690,6 +724,24 @@ class CommunityTimelineEpisode {
   final String airDate;
 
   String get title => nameCn.isNotEmpty ? nameCn : name;
+
+  String get shortLabel => formatLabel(type, sort);
+
+  static String formatLabel(int type, double sort) {
+    final prefix = switch (type) {
+      1 => 'SP',
+      2 => 'OP',
+      3 => 'ED',
+      4 => 'PV',
+      5 => 'MAD',
+      6 => 'OTHER',
+      _ => 'EP',
+    };
+    final s = sort == sort.roundToDouble()
+        ? sort.toInt().toString()
+        : sort.toStringAsFixed(1);
+    return '$prefix.$s';
+  }
 }
 
 class CommunityTimelineReply {

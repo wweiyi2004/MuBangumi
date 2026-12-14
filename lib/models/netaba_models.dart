@@ -1,6 +1,8 @@
 // Models for netaba.re Bangumi score / rank history.
 // https://netaba.re
 
+import '../core/json_parse.dart';
+
 class NetabaCollectSnapshot {
   const NetabaCollectSnapshot({
     this.wish = 0,
@@ -343,48 +345,16 @@ List<NetabaChartPoint> _downsample(
   return result;
 }
 
-Map<String, dynamic> _map(Object? value) {
-  if (value is Map<String, dynamic>) return value;
-  if (value is Map) return Map<String, dynamic>.from(value);
-  return const {};
-}
-
-Map<String, dynamic>? _mapOrNull(Object? value) {
-  if (value == null) return null;
-  final map = _map(value);
-  return map.isEmpty ? null : map;
-}
-
-String _string(Object? value, {String fallback = ''}) {
-  if (value == null) return fallback;
-  final text = value.toString().trim();
-  return text.isEmpty ? fallback : text;
-}
-
-int _int(Object? value, {int fallback = 0}) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value) ?? fallback;
-  return fallback;
-}
-
-double _double(Object? value, {double fallback = 0}) {
-  if (value is double) return value;
-  if (value is num) return value.toDouble();
-  if (value is String) return double.tryParse(value) ?? fallback;
-  return fallback;
-}
-
-DateTime _date(Object? value) {
-  if (value is DateTime) return value;
-  if (value is String && value.isNotEmpty) {
-    return DateTime.tryParse(value)?.toLocal() ??
-        DateTime.fromMillisecondsSinceEpoch(0);
-  }
-  if (value is int) {
-    // seconds vs millis
-    final ms = value > 20000000000 ? value : value * 1000;
-    return DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
-  }
-  return DateTime.fromMillisecondsSinceEpoch(0);
-}
+Map<String, dynamic> _map(Object? value) => jsonMap(value);
+Map<String, dynamic>? _mapOrNull(Object? value) =>
+    jsonMapOrNull(value, nonEmpty: true);
+String _string(Object? value, {String fallback = ''}) =>
+    jsonString(value, fallback: fallback);
+int _int(Object? value, {int fallback = 0}) =>
+    jsonInt(value, fallback: fallback);
+double _double(Object? value, {double fallback = 0}) =>
+    jsonDouble(value, fallback: fallback);
+DateTime _date(Object? value) => value is DateTime
+    ? value
+    : (jsonDateTime(value)?.toLocal() ??
+          DateTime.fromMillisecondsSinceEpoch(0));

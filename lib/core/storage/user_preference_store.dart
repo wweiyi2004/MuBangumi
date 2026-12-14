@@ -1,5 +1,4 @@
 import 'package:sqflite/sqflite.dart';
-import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
 class LocalUserPreference {
@@ -31,25 +30,19 @@ abstract class UserPreferenceRepository {
   Future<void> save(LocalUserPreference preference);
 }
 
-class UserPreferenceStore implements UserPreferenceRepository {
-  UserPreferenceStore._() : databasePath = null;
-  UserPreferenceStore.test({this.databasePath});
-  final String? databasePath;
+class UserPreferenceStore extends PersonalSqliteStore
+    implements UserPreferenceRepository {
+  UserPreferenceStore._();
+  UserPreferenceStore.test({super.databasePath});
 
   static final shared = UserPreferenceStore._();
 
-  final _connection = SqliteConnection();
-  final _writes = SerialTaskQueue();
-  Future<T> _write<T>(Future<T> Function() action) => _writes.run(action);
-
-  Future<String> databaseForBackup() async {
-    await _writes.done;
-    return (await _open()).path;
-  }
+  @override
+  String get databaseName => 'mubangumi_user_preferences.sqlite';
 
   @override
   Future<List<LocalUserPreference>> loadAll() async {
-    final database = await _open();
+    final database = await openStoreDatabase();
     final rows = await database.query(
       'user_preference',
       orderBy: 'updated_at DESC',
@@ -68,10 +61,9 @@ class UserPreferenceStore implements UserPreferenceRepository {
   }
 
   @override
-  Future<void> save(LocalUserPreference preference) => _write(() async {
+  Future<void> save(LocalUserPreference preference) => runDbWrite((database) async {
     final key = preference.key;
     if (key.isEmpty) return;
-    final database = await _open();
     await database.insert('user_preference', {
       'username': key,
       'note': preference.note.trim(),
@@ -80,34 +72,13 @@ class UserPreferenceStore implements UserPreferenceRepository {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   });
 
-  Future<void> close() async {
-    await _writes.done;
-    await _connection.close();
-  }
-
-  Future<Database> _open() => _connection.open(_createDatabase);
-
-  Future<Database> _createDatabase() async {
-    final factory = sqliteFactory;
-    return factory.openDatabase(
-      databasePath ??
-          await PersonalDatabasePaths.resolve(
-            'mubangumi_user_preferences.sqlite',
-          ),
-      options: OpenDatabaseOptions(
-        version: 1,
-        onConfigure: configurePersonalDatabase,
-        onCreate: (database, _) async {
-          await database.execute('''
-          CREATE TABLE user_preference (
-            username TEXT PRIMARY KEY NOT NULL,
-            note TEXT NOT NULL DEFAULT '',
-            blocked INTEGER NOT NULL DEFAULT 0,
-            updated_at INTEGER NOT NULL
-          )
-        ''');
-        },
-      ),
-    );
-  }
+  @override
+  Future<void> onCreateDatabase(Database db, int version) => db.execute('''
+    CREATE TABLE user_preference (
+      username TEXT PRIMARY KEY NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      blocked INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    )
+  ''');
 }

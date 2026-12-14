@@ -6,6 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
+import 'serial_task_queue.dart';
+
 bool _ffiReady = false;
 
 /// Durable stores must not move when a portable installation or its CWD moves.
@@ -266,4 +268,56 @@ class SqliteConnection {
     await (await _database)?.close();
     _database = null;
   }
+}
+
+/// Shared connection, write serialization, backup path and close lifecycle
+/// for durable personal SQLite stores.
+abstract class PersonalSqliteStore {
+  PersonalSqliteStore({this.databasePath});
+
+  final String? databasePath;
+  final _connection = SqliteConnection();
+  final _writes = SerialTaskQueue();
+
+  String get databaseName;
+  int get databaseVersion => 1;
+
+  Future<void> onCreateDatabase(Database db, int version);
+  Future<void> onUpgradeDatabase(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {}
+
+  Future<void> flushWrites() => _writes.done;
+
+  Future<String> databaseForBackup() async {
+    await _writes.done;
+    return (await openStoreDatabase()).path;
+  }
+
+  Future<void> close() async {
+    await _writes.done;
+    await _connection.close();
+  }
+
+  @protected
+  Future<Database> openStoreDatabase() => _connection.open(() async {
+    return sqliteFactory.openDatabase(
+      databasePath ?? await PersonalDatabasePaths.resolve(databaseName),
+      options: OpenDatabaseOptions(
+        version: databaseVersion,
+        onConfigure: configurePersonalDatabase,
+        onCreate: onCreateDatabase,
+        onUpgrade: onUpgradeDatabase,
+      ),
+    );
+  });
+
+  @protected
+  Future<T> runWrite<T>(Future<T> Function() action) => _writes.run(action);
+
+  @protected
+  Future<T> runDbWrite<T>(Future<T> Function(Database db) action) =>
+      _writes.run(() async => action(await openStoreDatabase()));
 }

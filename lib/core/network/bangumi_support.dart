@@ -357,25 +357,35 @@ class BangumiSupport {
     return result;
   }
 
-  /// Character → cast persons (`/characters/{id}/persons`).
-  static List<MonoLinkedPerson> parseCharacterPersons(List<dynamic>? raw) {
+  static List<T> _parseMonoLinks<T>(
+    List<dynamic>? raw,
+    T Function({
+      required int id,
+      required String name,
+      required String imageUrl,
+      required String staff,
+      required String subjectName,
+    })
+    build, {
+    bool dedupe = false,
+  }) {
     if (raw == null) return const [];
-    final result = <MonoLinkedPerson>[];
-    final seen = <int>{};
+    final result = <T>[];
+    final seen = dedupe ? <int>{} : null;
     for (final item in raw) {
       if (item is! Map) continue;
       final map = Map<String, dynamic>.from(item);
       final id = (map['id'] as num?)?.toInt() ?? 0;
-      if (id <= 0 || !seen.add(id)) continue;
+      if (id <= 0 || (seen != null && !seen.add(id))) continue;
+      final cn = map['subject_name_cn']?.toString() ?? '';
       result.add(
-        MonoLinkedPerson(
+        build(
           id: id,
           name: map['name']?.toString() ?? '',
           imageUrl: imageUrlFrom(map['images']),
           staff: map['staff']?.toString() ?? '',
-          subjectName:
-              (map['subject_name_cn']?.toString().trim().isNotEmpty ?? false)
-              ? map['subject_name_cn'].toString()
+          subjectName: cn.trim().isNotEmpty
+              ? cn
               : (map['subject_name']?.toString() ?? ''),
         ),
       );
@@ -383,30 +393,13 @@ class BangumiSupport {
     return result;
   }
 
+  /// Character → cast persons (`/characters/{id}/persons`).
+  static List<MonoLinkedPerson> parseCharacterPersons(List<dynamic>? raw) =>
+      _parseMonoLinks(raw, MonoLinkedPerson.new, dedupe: true);
+
   /// Person → characters (`/persons/{id}/characters`).
-  static List<MonoLinkedCharacter> parsePersonCharacters(List<dynamic>? raw) {
-    if (raw == null) return const [];
-    final result = <MonoLinkedCharacter>[];
-    for (final item in raw) {
-      if (item is! Map) continue;
-      final map = Map<String, dynamic>.from(item);
-      final id = (map['id'] as num?)?.toInt() ?? 0;
-      if (id <= 0) continue;
-      result.add(
-        MonoLinkedCharacter(
-          id: id,
-          name: map['name']?.toString() ?? '',
-          imageUrl: imageUrlFrom(map['images']),
-          staff: map['staff']?.toString() ?? '',
-          subjectName:
-              (map['subject_name_cn']?.toString().trim().isNotEmpty ?? false)
-              ? map['subject_name_cn'].toString()
-              : (map['subject_name']?.toString() ?? ''),
-        ),
-      );
-    }
-    return result;
-  }
+  static List<MonoLinkedCharacter> parsePersonCharacters(List<dynamic>? raw) =>
+      _parseMonoLinks(raw, MonoLinkedCharacter.new);
 
   /// Parse GET /v0/calendar body: list of {weekday, items}.
   static List<CalendarDay> parseCalendar(List<dynamic>? raw) {

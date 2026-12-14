@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/external_link.dart';
 import 'package:mubangumi/core/auth/website_navigation.dart';
-import 'package:mubangumi/screens/community_page.dart';
+import 'package:mubangumi/features/auth/presentation/community_web_screen.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 

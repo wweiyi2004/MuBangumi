@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/insights/collection_insights.dart';
+import '../core/json_parse.dart';
 import '../models/bangumi_models.dart';
 import '../state/session_controller.dart';
 
@@ -57,7 +58,7 @@ class _CollectionComparisonPageState
       );
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = cleanErrorMessage(error));
     }
   }
 

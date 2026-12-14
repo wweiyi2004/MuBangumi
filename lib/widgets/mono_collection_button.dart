@@ -2,8 +2,10 @@ import '../core/theme/anime_icon.dart';
 import '../state/service_providers.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
 import '../models/community_models.dart';
+import 'app_ui.dart';
 
 class MonoCollectionButton extends StatefulWidget {
   const MonoCollectionButton({
@@ -134,9 +136,7 @@ class _MonoCollectionButtonState extends State<MonoCollectionButton> {
       }
     } catch (error) {
       if (!mounted || generation != _generation) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
-      );
+      showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
     } finally {
       if (mounted && generation == _generation) setState(() => _busy = false);
     }

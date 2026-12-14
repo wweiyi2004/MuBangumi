@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/shortcuts/shared_bangumi_link.dart';
 import '../models/bangumi_models.dart';
 import '../models/community_models.dart';
-import '../state/session_controller.dart';
+import '../state/app_providers.dart';
 
 final sharedSubjectProvider = FutureProvider.autoDispose.family<Subject, int>(
   (ref, id) => ref.watch(bangumiApiProvider).getSubject(id),

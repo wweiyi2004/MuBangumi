@@ -4,7 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/website_session.dart';
 import 'package:mubangumi/core/network/pm_html_parser.dart';
-import 'package:mubangumi/core/network/pm_service.dart';
+import 'package:mubangumi/features/pm/data/pm_service.dart';
 import 'package:mubangumi/models/bangumi_models.dart';
 import 'package:mubangumi/models/pm_models.dart';
 

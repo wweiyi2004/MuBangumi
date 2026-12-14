@@ -1,21 +1,23 @@
-import '../widgets/content_loading.dart';
-import '../widgets/bounded_image.dart';
-import '../core/theme/anime_icon.dart';
-import '../state/service_providers.dart';
-import '../navigation/app_destination.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../core/external_link.dart';
 import '../core/format/date_format.dart';
-import '../models/community_models.dart';
-import '../state/notify_controller.dart';
-import '../widgets/subject_widgets.dart';
-import '../widgets/social_chat_style.dart';
-import 'community_timeline_page.dart';
+import '../core/json_parse.dart';
+import '../core/theme/anime_icon.dart';
 import '../core/theme/app_tokens.dart';
+import '../models/community_models.dart';
+import '../navigation/app_destination.dart';
+import '../state/notify_controller.dart';
+import '../state/service_providers.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/bounded_image.dart';
+import '../widgets/content_loading.dart';
+import '../widgets/social_chat_style.dart';
+import '../widgets/subject_widgets.dart';
+import 'community_timeline_page.dart';
 
 class NotifyPage extends ConsumerStatefulWidget {
   const NotifyPage({super.key, this.embedded = false});
@@ -107,7 +109,7 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
       }
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -229,17 +231,15 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
       if (wasUnread) {
         ref.read(notifyBadgeProvider.notifier).markOneReadLocally();
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已接受 ${sender.displayName} 的好友申请')),
+      showSnackMessage(
+        context,
+        '已接受 ${sender.displayName} 的好友申请',
+        clearPrevious: false,
       );
       unawaited(ref.read(notifyBadgeProvider.notifier).refresh());
     } catch (error) {
       if (!mounted || identity != _service.identityRevision) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
+      showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
     } finally {
       if (mounted && identity == _service.identityRevision) {
         setState(() => _acceptingNoticeIds.remove(notice.id));
@@ -278,17 +278,11 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
       await _service.clearNotices();
       if (!mounted || identity != _service.identityRevision) return;
       ref.read(notifyBadgeProvider.notifier).clearLocally();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('已全部标为已读')));
+      showSnackMessage(context, '已全部标为已读', clearPrevious: false);
       await _load(refresh: true);
     } catch (error) {
       if (!mounted || identity != _service.identityRevision) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
+      showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -330,20 +324,17 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
     if (!mounted || identity != _service.identityRevision) return;
     final topic = notice.nativeTopic;
     if (topic != null) {
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => TopicRoute(topic: topic)));
+      await pushPage<void>(context, TopicRoute(topic: topic));
       return;
     }
     final timeline = notice.nativeTimelineDestination;
     if (timeline != null) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => CommunityTimelineScreen(
-            initialMode: timeline.mode,
-            initialTimelineId: timeline.timelineId,
-            username: timeline.username,
-          ),
+      await pushPage<void>(
+        context,
+        CommunityTimelineScreen(
+          initialMode: timeline.mode,
+          initialTimelineId: timeline.timelineId,
+          username: timeline.username,
         ),
       );
       return;
@@ -353,10 +344,11 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
       openUserProfileFromCommunity(context, sender);
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('暂时无法识别这条提醒的应用内目标')));
+    showSnackMessage(context, '暂时无法识别这条提醒的应用内目标', clearPrevious: false);
   }
+
+  void _openNotifyWebsite() =>
+      launchExternalLink(Uri.parse('https://bgm.tv/notify/all'));
 
   @override
   Widget build(BuildContext context) {
@@ -396,10 +388,7 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
           ),
           IconButton(
             tooltip: '在官网打开',
-            onPressed: () => launchUrl(
-              Uri.parse('https://bgm.tv/notify/all'),
-              mode: LaunchMode.externalApplication,
-            ),
+            onPressed: _openNotifyWebsite,
             icon: const AnimeIcon(Icons.open_in_new_rounded),
           ),
         ],
@@ -435,10 +424,7 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
                     child: const Text('重试'),
                   ),
                   TextButton(
-                    onPressed: () => launchUrl(
-                      Uri.parse('https://bgm.tv/notify/all'),
-                      mode: LaunchMode.externalApplication,
-                    ),
+                    onPressed: _openNotifyWebsite,
                     child: const Text('打开官网通知'),
                   ),
                 ],
@@ -476,10 +462,7 @@ class _NotifyPageState extends ConsumerState<NotifyPage> {
                                 ? '显示已有通知，正在更新'
                                 : '正在读取 ${_loadingContentIds.length} 条回复…',
                             onRetry: () => _load(refresh: true),
-                            onOpenWebsite: () => launchUrl(
-                              Uri.parse('https://bgm.tv/notify/all'),
-                              mode: LaunchMode.externalApplication,
-                            ),
+                            onOpenWebsite: _openNotifyWebsite,
                           ),
                           if (_error != null)
                             TextButton(

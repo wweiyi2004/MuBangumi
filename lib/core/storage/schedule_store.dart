@@ -4,29 +4,25 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../models/schedule_models.dart';
-import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
 /// Persists user-arranged seasonal schedules locally.
-class ScheduleStore {
-  ScheduleStore._() : databasePath = null;
+class ScheduleStore extends PersonalSqliteStore {
+  ScheduleStore._();
 
   @visibleForTesting
-  ScheduleStore.test({this.databasePath});
+  ScheduleStore.test({super.databasePath});
 
   static final shared = ScheduleStore._();
 
-  final String? databasePath;
+  @override
+  String get databaseName => 'mubangumi_schedule.sqlite';
 
-  final _connection = SqliteConnection();
-  final _writes = SerialTaskQueue();
-  Future<void> flushWrites() async => _writes.done;
-  Future<T> _write<T>(Future<T> Function() action) => _writes.run(action);
+  @override
+  int get databaseVersion => 3;
 
-  Future<String> databaseForBackup() async {
-    await _writes.done;
-    return (await _open()).path;
-  }
+  Future<Database> _open() => openStoreDatabase();
+  Future<T> _write<T>(Future<T> Function() action) => runWrite(action);
 
   Future<SeasonSchedule> load(SeasonKey season) async {
     final database = await _open();
@@ -179,45 +175,27 @@ class ScheduleStore {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       });
 
-  @visibleForTesting
-  Future<void> close() async {
-    await _writes.done;
-    await _connection.close();
+  @override
+  Future<void> onCreateDatabase(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE season_schedule (
+        season_key TEXT PRIMARY KEY NOT NULL,
+        payload TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await _createReminderIdsTable(db);
   }
 
-  Future<Database> _open() => _connection.open(_createDatabase);
-
-  Future<Database> _createDatabase() async {
-    final factory = sqliteFactory;
-    final resolvedPath =
-        databasePath ??
-        await PersonalDatabasePaths.resolve('mubangumi_schedule.sqlite');
-    return factory.openDatabase(
-      resolvedPath,
-      options: OpenDatabaseOptions(
-        version: 3,
-        onConfigure: configurePersonalDatabase,
-        onCreate: (database, _) async {
-          await database.execute('''
-          CREATE TABLE season_schedule (
-            season_key TEXT PRIMARY KEY NOT NULL,
-            payload TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
-          )
-        ''');
-          await _createReminderIdsTable(database);
-        },
-        onUpgrade: (database, oldVersion, _) async {
-          if (oldVersion < 2) {
-            await _createReminderIdsTable(database);
-          } else if (oldVersion < 3) {
-            await database.execute(
-              "ALTER TABLE schedule_reminder_state ADD COLUMN plans_json TEXT NOT NULL DEFAULT '{}'",
-            );
-          }
-        },
-      ),
-    );
+  @override
+  Future<void> onUpgradeDatabase(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createReminderIdsTable(db);
+    } else if (oldVersion < 3) {
+      await db.execute(
+        "ALTER TABLE schedule_reminder_state ADD COLUMN plans_json TEXT NOT NULL DEFAULT '{}'",
+      );
+    }
   }
 
   Future<void> _createReminderIdsTable(Database database) =>

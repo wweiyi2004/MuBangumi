@@ -19,7 +19,6 @@ import 'package:mubangumi/widgets/community_rich_content.dart';
 import 'package:mubangumi/screens/config_transfer_page.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'support/pm_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -239,7 +238,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final key = GlobalKey();
-      final theme = await uxTheme(tester, dark: false);
+      final theme = AppTheme.light;
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -263,7 +262,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await captureUx(tester, key, 'custom-colors-320');
       expect(tester.takeException(), isNull);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ColorSettingsSheet)),
@@ -281,7 +279,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final key = GlobalKey();
-      final theme = await uxTheme(tester, dark: false);
+      final theme = AppTheme.light;
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
@@ -309,7 +307,6 @@ void main() {
       expect(find.byType(CommunityRichContent), findsOneWidget);
       expect(find.textContaining('隐藏的剧透'), findsNothing);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, key, 'biography-bbcode-320');
       expect(biographyUri('file:///private'), isNull);
       expect(biographyUri('javascript:alert(1)'), isNull);
       expect(biographyUri('https://user:pass@example.com/x'), isNull);
@@ -323,7 +320,7 @@ void main() {
       addTearDown(tester.view.reset);
       final session = PmTestSession();
       final key = GlobalKey();
-      final theme = await uxTheme(tester, dark: false);
+      final theme = AppTheme.light;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [sessionProvider.overrideWith((ref) => session)],
@@ -341,7 +338,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('接收并解密'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, key, 'config-receiver-320');
       session.switchUser(2);
       await tester.pumpAndSettle();
       expect(find.text('账号已变化，请返回重新打开'), findsOneWidget);

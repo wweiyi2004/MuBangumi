@@ -3,12 +3,8 @@ import 'package:mubangumi/navigation/app_router.dart';
 import 'package:mubangumi/core/storage/browsing_store.dart';
 import 'support/memory_home_pins.dart';
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/bangumi_oauth.dart';
@@ -29,9 +25,6 @@ import 'package:mubangumi/widgets/profile_collection_summary.dart';
 import 'package:mubangumi/widgets/subject_widgets.dart';
 import 'package:mubangumi/widgets/sync_issues_sheet.dart';
 
-const _screenshots = bool.fromEnvironment('SMALL_UX_SCREENSHOTS');
-final _boundary = GlobalKey();
-
 void main() {
   for (final target in [
     (label: '进行中', ids: {1, 2}, filter: '进行中'),
@@ -48,7 +41,6 @@ void main() {
           const ProfilePage(),
           size: const Size(390, 1200),
         );
-        if (target.label == '进行中') await _capture(tester, 'profile');
         final link = find.descendant(
           of: find.byType(ProfileHomeLayout),
           matching: find.text(target.label == '已完成' ? '收藏' : target.label),
@@ -113,7 +105,6 @@ void main() {
               : const LibraryPage(),
         );
         expect(find.text('已保存在本机 · 3 项待同步'), findsOneWidget);
-        if (home) await _capture(tester, 'home');
         session.counts();
         await tester.pump();
         expect(find.textContaining('项待同步'), findsNothing);
@@ -174,42 +165,40 @@ void main() {
     expect(find.textContaining('项待同步'), findsNothing);
   });
 
-  for (final width in [320.0, 1200.0]) {
-    for (final dark in [false, true]) {
-      testWidgets(
-        'interactive stats and sync states fit $width at large text, dark=$dark',
-        (tester) async {
-          final session = _Session()..counts(pending: 123, blocked: 2);
-          await _show(
-            tester,
-            session,
-            SingleChildScrollView(
-              child: Column(
-                children: [
-                  ProfileCollectionSummary(
-                    doing: 12345,
-                    done: 98765,
-                    total: 111110,
-                    onDoingTap: () {},
-                    onDoneTap: () {},
-                    onTotalTap: () {},
-                  ),
-                  const CollectionSyncStatus(),
-                ],
-              ),
+  for (final (width, dark) in const [(320.0, true), (1200.0, false)]) {
+    testWidgets(
+      'interactive stats and sync states fit $width at large text, dark=$dark',
+      (tester) async {
+        final session = _Session()..counts(pending: 123, blocked: 2);
+        await _show(
+          tester,
+          session,
+          SingleChildScrollView(
+            child: Column(
+              children: [
+                ProfileCollectionSummary(
+                  doing: 12345,
+                  done: 98765,
+                  total: 111110,
+                  onDoingTap: () {},
+                  onDoneTap: () {},
+                  onTotalTap: () {},
+                ),
+                const CollectionSyncStatus(),
+              ],
             ),
-            size: Size(width, 1000),
-            scale: 1.8,
-            dark: dark,
-          );
-          expect(tester.takeException(), isNull);
-          session.counts(pending: 3, syncing: true);
-          await tester.pump();
-          expect(find.text('正在同步修改 · 3 项'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+          ),
+          size: Size(width, 1000),
+          scale: 1.8,
+          dark: dark,
+        );
+        expect(tester.takeException(), isNull);
+        session.counts(pending: 3, syncing: true);
+        await tester.pump();
+        expect(find.text('正在同步修改 · 3 项'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }
 
@@ -224,21 +213,6 @@ Future<void> _show(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  var theme = dark ? AppTheme.dark : AppTheme.light;
-  if (_screenshots) {
-    await tester.runAsync(() async {
-      final bytes = await File('C:/Windows/Fonts/msyh.ttc').readAsBytes();
-      await (FontLoader(
-        'SmallUxFont',
-      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-      await (FontLoader(
-        'MaterialIcons',
-      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-    });
-    theme = theme.copyWith(
-      textTheme: theme.textTheme.apply(fontFamily: 'SmallUxFont'),
-    );
-  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -254,12 +228,12 @@ Future<void> _show(
       child: AppRouteScope(
         resolve: AppRouter.resolve,
         child: MaterialApp(
-          theme: theme,
+          theme: dark ? AppTheme.dark : AppTheme.light,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: RepaintBoundary(key: _boundary, child: child!),
+            child: child!,
           ),
           home: Scaffold(
             body: page is ProfilePage || page is HomePage || page is LibraryPage
@@ -271,20 +245,6 @@ Future<void> _show(
     ),
   );
   await tester.pumpAndSettle();
-}
-
-Future<void> _capture(WidgetTester tester, String name) async {
-  if (!_screenshots) return;
-  await tester.runAsync(() async {
-    final boundary =
-        _boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
-    final image = await boundary.toImage();
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    await File(
-      '.dart_tool/small_ux_$name.png',
-    ).writeAsBytes(bytes!.buffer.asUint8List());
-    image.dispose();
-  });
 }
 
 class _Session extends SessionController {

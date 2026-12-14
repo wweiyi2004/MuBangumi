@@ -9,15 +9,17 @@ import '../widgets/retained_tab_stack.dart';
 
 import '../core/layout/app_layout.dart';
 
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
 import '../models/community_models.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/community_widgets.dart';
 import '../widgets/community_loading.dart';
 import '../widgets/community_paging.dart';
 import '../widgets/social_group_widgets.dart';
 import '../widgets/social_chat_style.dart';
 import 'community_timeline_page.dart';
-import 'website_login_screen.dart';
+import '../features/auth/presentation/website_login_screen.dart';
 
 enum _CommunityArea {
   rakuen('话题', Icons.forum_outlined, 'https://bgm.tv/rakuen'),
@@ -232,7 +234,7 @@ class _RakuenPageState extends State<_RakuenPage> {
       if (!mounted || activeRequest != _requestId || mode != _mode) return;
       setState(() {
         _paging.loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -270,10 +272,7 @@ class _RakuenPageState extends State<_RakuenPage> {
     } catch (error) {
       if (!mounted || mode != _mode || requestId != _requestId) return;
       setState(() {
-        _paging.loadMoreError = error.toString().replaceFirst(
-          'Exception: ',
-          '',
-        );
+        _paging.loadMoreError = cleanErrorMessage(error);
       });
     } finally {
       if (mounted && requestId == _requestId) {
@@ -310,21 +309,11 @@ class _RakuenPageState extends State<_RakuenPage> {
     unawaited(_loadCacheThenRefresh());
   }
 
-  void _openTopic(CommunityTopic topic) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => TopicRoute(topic: topic, service: _service),
-      ),
-    );
-  }
+  void _openTopic(CommunityTopic topic) =>
+      pushPage<void>(context, TopicRoute(topic: topic, service: _service));
 
-  void _openGroup(CommunityGroup group) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GroupRoute(group: group, service: _service),
-      ),
-    );
-  }
+  void _openGroup(CommunityGroup group) =>
+      pushPage<void>(context, GroupRoute(group: group, service: _service));
 
   @override
   void dispose() {
@@ -690,7 +679,7 @@ class CommunityGroupBrowserState extends State<CommunityGroupBrowser> {
       if (!mounted || activeRequest != _requestId) return;
       setState(() {
         _paging.loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -736,10 +725,7 @@ class CommunityGroupBrowserState extends State<CommunityGroupBrowser> {
         return;
       }
       setState(() {
-        _paging.loadMoreError = error.toString().replaceFirst(
-          'Exception: ',
-          '',
-        );
+        _paging.loadMoreError = cleanErrorMessage(error);
       });
     } finally {
       if (mounted && requestId == _requestId) {
@@ -762,11 +748,7 @@ class CommunityGroupBrowserState extends State<CommunityGroupBrowser> {
 
   Future<void> _openGroup(CommunityGroup group) async {
     final identity = _service.identityRevision;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GroupRoute(group: group, service: _service),
-      ),
-    );
+    await pushPage<void>(context, GroupRoute(group: group, service: _service));
     if (mounted && identity == _service.identityRevision) {
       await _load(refresh: true);
     }

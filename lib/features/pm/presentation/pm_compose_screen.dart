@@ -1,16 +1,20 @@
-import '../../../core/theme/anime_icon.dart';
-import '../../../state/service_providers.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../models/pm_models.dart';
-import '../../../core/network/pm_service.dart';
-import '../../../widgets/pm_draft_editor.dart';
-import '../../../core/storage/pm_draft_store.dart';
-import 'pm_session_listener.dart';
+
+import '../../../core/json_parse.dart';
 import '../../../core/layout/app_layout.dart';
-import '../../../state/pm_send_queue_controller.dart';
+import '../../../core/storage/pm_draft_store.dart';
+import '../../../core/theme/anime_icon.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../models/pm_models.dart';
+import '../../../state/service_providers.dart';
+import '../../../widgets/app_ui.dart';
+import '../data/pm_service.dart';
+import '../pm_providers.dart';
+import 'pm_draft_editor.dart';
+import 'pm_session_listener.dart';
 
 class PmComposeScreen extends ConsumerStatefulWidget {
   const PmComposeScreen({super.key, this.toUser, this.service, this.draftId});
@@ -125,7 +129,7 @@ class _PmComposeScreenState extends ConsumerState<PmComposeScreen> {
       if (!mounted || generation != _prepareGeneration || _sessionChanged) {
         return;
       }
-      setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = cleanErrorMessage(error));
     } finally {
       if (mounted && generation == _prepareGeneration && !_sessionChanged) {
         _preparing = null;
@@ -156,9 +160,7 @@ class _PmComposeScreenState extends ConsumerState<PmComposeScreen> {
         final command = await queue.enqueue(draft, receiver: user);
         if (command == null || !mounted || _sessionChanged) return;
         editing.allowPop();
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已加入发送队列，正在后台发送')));
+        showSnackMessage(context, '已加入发送队列，正在后台发送', clearPrevious: false);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) Navigator.of(context).pop(true);
         });
@@ -177,11 +179,7 @@ class _PmComposeScreenState extends ConsumerState<PmComposeScreen> {
       });
     } catch (error) {
       if (!mounted || _sessionChanged) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
+      showSnackMessage(context, cleanErrorMessage(error), clearPrevious: false);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -199,18 +197,14 @@ class _PmComposeScreenState extends ConsumerState<PmComposeScreen> {
         excludeId: _draftEditing?.controller?.data.id,
       );
       if (!mounted || _sessionChanged || selected == null) return;
-      final sent = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(
-          builder: (_) =>
-              PmComposeScreen(service: _service, draftId: selected.id),
-        ),
+      final sent = await pushPage<bool>(
+        context,
+        PmComposeScreen(service: _service, draftId: selected.id),
       );
       if (mounted && sent == true) setState(() => _sentFromOtherDraft = true);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('草稿打开失败：$error')));
+        showSnackMessage(context, '草稿打开失败：$error', clearPrevious: false);
       }
     } finally {
       if (mounted) setState(() => _choosingDraft = false);

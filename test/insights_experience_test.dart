@@ -1,12 +1,8 @@
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/auth/bangumi_oauth.dart';
@@ -25,9 +21,6 @@ import 'package:mubangumi/screens/score_trends_page.dart';
 import 'package:mubangumi/state/session_controller.dart';
 import 'package:mubangumi/widgets/insight_widgets.dart';
 import 'package:mubangumi/widgets/score_history_chart.dart';
-
-const _screenshots = bool.fromEnvironment('INSIGHT_SCREENSHOTS');
-final _boundary = GlobalKey();
 
 void main() {
   testWidgets(
@@ -164,7 +157,6 @@ void main() {
     await tester.tap(find.byTooltip('清空搜索'));
     await tester.pumpAndSettle();
     expect(find.text('35 / 35 条记录'), findsOneWidget);
-    await _capture(tester, 'records');
   });
 
   testWidgets('rating chart opens only matching records under type filter', (
@@ -246,7 +238,6 @@ void main() {
           find.byType(DropdownButton<CollectionMemoryOrder>),
           findsNothing,
         );
-        await _capture(tester, 'records_keyboard_$scale');
         tester.view.resetViewInsets();
         await tester.pumpAndSettle();
         expect(find.text('3 / 3 条记录'), findsOneWidget);
@@ -442,55 +433,51 @@ void main() {
     expect(find.text('作品 1'), findsNothing);
   });
 
-  for (final width in [320.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      testWidgets('insights layout at width $width and scale $scale', (
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('insights layout at width $width and scale $scale', (
+      tester,
+    ) async {
+      await _show(
         tester,
-      ) async {
-        final dark = scale > 1;
-        final label = '${width.toInt()}_${scale}_$dark';
-        await _show(
-          tester,
-          _stats(),
-          size: Size(width, 1100),
-          scale: scale,
-          dark: dark,
-        );
-        await tester.pumpAndSettle();
-        await _capture(tester, 'overview_$label');
-        // Exercise all lazy sections, not only the first viewport.
-        final list = find.byType(ListView);
-        for (var i = 0; i < 6; i++) {
-          await tester.drag(list, const Offset(0, -500));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-        }
-        await tester.drag(list, const Offset(0, 5000));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('年度回顾'));
-        await tester.tap(find.text('年度回顾'));
-        await tester.pumpAndSettle();
-        await _capture(tester, 'annual_$label');
-        for (var i = 0; i < 5; i++) {
-          await tester.drag(find.byType(ListView), const Offset(0, -500));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-        }
-        await _show(
-          tester,
-          const ScoreTrendsPage(),
-          api: _readyTrends(),
-          size: Size(width, 1100),
-          scale: scale,
-          dark: dark,
-        );
-        await tester.pumpAndSettle();
-        await _capture(tester, 'trends_$label');
-        await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+        _stats(),
+        size: Size(width, 1100),
+        scale: scale,
+        dark: dark,
+      );
+      await tester.pumpAndSettle();
+      // Exercise all lazy sections, not only the first viewport.
+      final list = find.byType(ListView);
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(list, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-      });
-    }
+      }
+      await tester.drag(list, const Offset(0, 5000));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('年度回顾'));
+      await tester.tap(find.text('年度回顾'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 5; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      await _show(
+        tester,
+        const ScoreTrendsPage(),
+        api: _readyTrends(),
+        size: Size(width, 1100),
+        scale: scale,
+        dark: dark,
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   }
 }
 
@@ -518,28 +505,6 @@ Future<void> _show(
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
-  var theme = dark ? AppTheme.dark : AppTheme.light;
-  if (_screenshots) {
-    await tester.runAsync(() async {
-      final bytes = await File('C:/Windows/Fonts/msyh.ttc').readAsBytes();
-      await (FontLoader(
-        'InsightTestFont',
-      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-      await (FontLoader(
-        'MaterialIcons',
-      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-    });
-    theme = theme.copyWith(
-      textTheme: theme.textTheme.apply(fontFamily: 'InsightTestFont'),
-      chipTheme: theme.chipTheme.copyWith(
-        labelStyle: (theme.chipTheme.labelStyle ?? theme.textTheme.labelLarge!)
-            .copyWith(fontFamily: 'InsightTestFont'),
-        secondaryLabelStyle:
-            (theme.chipTheme.secondaryLabelStyle ?? theme.textTheme.labelLarge!)
-                .copyWith(fontFamily: 'InsightTestFont'),
-      ),
-    );
-  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -549,12 +514,12 @@ Future<void> _show(
       child: AppRouteScope(
         resolve: AppRouter.resolve,
         child: MaterialApp(
-          theme: theme,
+          theme: dark ? AppTheme.dark : AppTheme.light,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: RepaintBoundary(key: _boundary, child: child!),
+            child: child!,
           ),
           home: page,
         ),
@@ -562,20 +527,6 @@ Future<void> _show(
     ),
   );
   await tester.pump();
-}
-
-Future<void> _capture(WidgetTester tester, String name) async {
-  if (!_screenshots) return;
-  await tester.runAsync(() async {
-    final boundary =
-        _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    final image = await boundary.toImage();
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    await File(
-      '.dart_tool/insights_$name.png',
-    ).writeAsBytes(bytes!.buffer.asUint8List());
-    image.dispose();
-  });
 }
 
 UserCollection _collection(

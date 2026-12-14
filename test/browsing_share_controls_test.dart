@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,6 @@ import 'package:mubangumi/widgets/score_chart_controls.dart';
 import 'package:mubangumi/widgets/score_comparison_chart.dart';
 import 'package:mubangumi/widgets/subject_widgets.dart';
 import 'support/pm_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 final _points = [
   NetabaChartPoint(DateTime(2026, 1, 1), 7.9),
@@ -73,7 +73,7 @@ void main() {
               snapshotCacheProvider.overrideWithValue(_Cache()),
             ],
             child: MaterialApp(
-              theme: await uxTheme(tester, dark: false),
+              theme: AppTheme.light,
               home: Scaffold(
                 body: library
                     ? const LibraryPage(rememberFilters: false)
@@ -194,7 +194,7 @@ void main() {
         final key = GlobalKey();
         await tester.pumpWidget(
           MaterialApp(
-            theme: await uxTheme(tester, dark: dark),
+            theme: (dark ? AppTheme.dark : AppTheme.light),
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(
                 context,
@@ -229,11 +229,6 @@ void main() {
         await tester.tap(find.text('打开分享'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        await captureUx(
-          tester,
-          key,
-          'score-share-phone-${dark ? 'dark' : 'light'}',
-        );
         await tester.tap(find.text('保存图片'));
         await tester.runAsync(() async {
           for (var i = 0; i < 100 && picker.bytes == null; i++) {
@@ -272,7 +267,7 @@ void main() {
           episodeActivityProvider.overrideWith((ref) async => counts),
         ],
         child: MaterialApp(
-          theme: await uxTheme(tester, dark: false),
+          theme: AppTheme.light,
           builder: (context, child) => RepaintBoundary(key: key, child: child!),
           home: Scaffold(
             body: Center(child: EpisodeActivityHeatmap(today: today)),
@@ -290,7 +285,6 @@ void main() {
     );
     expect(rotatedMedia.padding.left, 32);
     expect(rotatedMedia.padding.right, 20);
-    await captureUx(tester, key, 'daily-activity-landscape');
     await tester.tap(find.byTooltip('分享每日追番'));
     await tester.pumpAndSettle();
     expect(find.byType(ImageShareSheet), findsOneWidget);

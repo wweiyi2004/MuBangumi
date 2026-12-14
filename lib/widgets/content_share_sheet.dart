@@ -1,30 +1,25 @@
-import '../core/theme/anime_icon.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import '../core/sharing/image_export.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/json_parse.dart';
 import '../core/network/bangumi_endpoints.dart';
+import '../core/sharing/image_export.dart';
 import '../core/sharing/share_content.dart';
 import '../core/social/friend_qr_export.dart';
-import 'content_share_card.dart';
+import '../core/theme/anime_icon.dart';
+import 'app_ui.dart';
 import 'bounded_image.dart';
+import 'content_share_card.dart';
 
 Future<void> showContentShareSheet(
   BuildContext context,
   ShareContent content,
-) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
-  useSafeArea: true,
-  constraints: const BoxConstraints(maxWidth: 640),
-  shape: const RoundedRectangleBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-  ),
+) => showAppModalSheet<void>(
+  context,
   builder: (_) => ContentShareSheet(content: content),
 );
 
@@ -97,10 +92,7 @@ class _ContentShareSheetState extends State<ContentShareSheet> {
 
   Future<void> _perform(String action) async {
     if (_busy) return;
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box == null
-        ? null
-        : box.localToGlobal(Offset.zero) & box.size;
+    final origin = sharePositionOriginOf(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -108,11 +100,7 @@ class _ContentShareSheetState extends State<ContentShareSheet> {
     try {
       if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: widget.content.linkText));
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('摘要与链接已复制')));
-        }
+        if (mounted) showSnackMessage(context, '摘要与链接已复制');
       } else if (action == 'link') {
         await Share.share(
           widget.content.linkText,
@@ -132,11 +120,7 @@ class _ContentShareSheetState extends State<ContentShareSheet> {
         final filename = 'MuBangumi-${widget.content.fileKey}.png';
         if (action == 'save') {
           final message = await ImageExport.save(bytes, filename);
-          if (mounted && message != null) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(message)));
-          }
+          if (mounted && message != null) showSnackMessage(context, message);
         } else {
           await Share.shareXFiles(
             [XFile.fromData(bytes, mimeType: 'image/png')],
@@ -149,10 +133,7 @@ class _ContentShareSheetState extends State<ContentShareSheet> {
       }
     } catch (error) {
       if (mounted) {
-        setState(
-          () => _error =
-              '分享失败，请重试：${error.toString().replaceFirst('Exception: ', '')}',
-        );
+        setState(() => _error = '分享失败，请重试：${cleanErrorMessage(error)}');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -160,15 +141,9 @@ class _ContentShareSheetState extends State<ContentShareSheet> {
   }
 
   Future<void> _chooseImageAction() async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: 640),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-      ),
+    final action = await showAppModalSheet<String>(
+      context,
+      topRadius: 32,
       builder: (_) =>
           ContentImageActions(content: widget.content, image: _image),
     );

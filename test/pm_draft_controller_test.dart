@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/storage/pm_draft_store.dart';
-import 'package:mubangumi/state/pm_draft_controller.dart';
+import 'package:mubangumi/features/pm/application/pm_draft_controller.dart';
 
 const initial = PmDraft(id: 'draft', ownerId: 1, kind: PmDraftKind.compose);
 

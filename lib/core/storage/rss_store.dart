@@ -2,28 +2,22 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../models/rss_models.dart';
-import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
 /// Local persistence for RSS sources, bindings, and matched items.
-class RssStore {
-  RssStore._() : databasePath = null;
+class RssStore extends PersonalSqliteStore {
+  RssStore._();
 
   @visibleForTesting
-  RssStore.test({this.databasePath});
-  final String? databasePath;
+  RssStore.test({super.databasePath});
 
   static final shared = RssStore._();
 
-  final _connection = SqliteConnection();
-  final _writes = SerialTaskQueue();
-  Future<void> flushWrites() async => _writes.done;
-  Future<T> _write<T>(Future<T> Function() action) => _writes.run(action);
+  @override
+  String get databaseName => 'mubangumi_rss.sqlite';
 
-  Future<String> databaseForBackup() async {
-    await _writes.done;
-    return (await _open()).path;
-  }
+  Future<Database> _open() => openStoreDatabase();
+  Future<T> _write<T>(Future<T> Function() action) => runWrite(action);
 
   Future<List<RssSource>> listSources() async {
     final db = await _open();
@@ -284,70 +278,51 @@ class RssStore {
     await db.update('rss_items', {'read': 1});
   });
 
-  Future<void> close() async {
-    await _writes.done;
-    await _connection.close();
-  }
-
-  Future<Database> _open() => _connection.open(_createDatabase);
-
-  Future<Database> _createDatabase() async {
-    final factory = sqliteFactory;
-    final resolvedPath =
-        databasePath ??
-        await PersonalDatabasePaths.resolve('mubangumi_rss.sqlite');
-    return factory.openDatabase(
-      resolvedPath,
-      options: OpenDatabaseOptions(
-        version: 1,
-        onConfigure: configurePersonalDatabase,
-        onCreate: (database, _) async {
-          await database.execute('''
-          CREATE TABLE rss_sources (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            url TEXT NOT NULL UNIQUE,
-            enabled INTEGER NOT NULL DEFAULT 1,
-            etag TEXT NOT NULL DEFAULT '',
-            last_modified TEXT NOT NULL DEFAULT '',
-            last_fetch_at INTEGER,
-            last_error TEXT NOT NULL DEFAULT '',
-            created_at INTEGER NOT NULL
-          )
-        ''');
-          await database.execute('''
-          CREATE TABLE rss_bindings (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source_id INTEGER NOT NULL,
-            subject_id INTEGER NOT NULL,
-            subject_name TEXT NOT NULL,
-            season_key TEXT NOT NULL DEFAULT '',
-            match_keywords TEXT NOT NULL DEFAULT '',
-            exclude_keywords TEXT NOT NULL DEFAULT '',
-            enabled INTEGER NOT NULL DEFAULT 1,
-            created_at INTEGER NOT NULL,
-            UNIQUE(source_id, subject_id)
-          )
-        ''');
-          await database.execute('''
-          CREATE TABLE rss_items (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source_id INTEGER NOT NULL,
-            subject_id INTEGER NOT NULL,
-            guid TEXT NOT NULL,
-            title TEXT NOT NULL,
-            link TEXT NOT NULL,
-            published_at INTEGER,
-            read INTEGER NOT NULL DEFAULT 0,
-            first_seen_at INTEGER NOT NULL,
-            UNIQUE(source_id, guid)
-          )
-        ''');
-          await database.execute(
-            'CREATE INDEX idx_rss_items_subject ON rss_items(subject_id, read)',
-          );
-        },
-      ),
+  @override
+  Future<void> onCreateDatabase(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE rss_sources (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL UNIQUE,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        etag TEXT NOT NULL DEFAULT '',
+        last_modified TEXT NOT NULL DEFAULT '',
+        last_fetch_at INTEGER,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE rss_bindings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        subject_name TEXT NOT NULL,
+        season_key TEXT NOT NULL DEFAULT '',
+        match_keywords TEXT NOT NULL DEFAULT '',
+        exclude_keywords TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        UNIQUE(source_id, subject_id)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE rss_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id INTEGER NOT NULL,
+        subject_id INTEGER NOT NULL,
+        guid TEXT NOT NULL,
+        title TEXT NOT NULL,
+        link TEXT NOT NULL,
+        published_at INTEGER,
+        read INTEGER NOT NULL DEFAULT 0,
+        first_seen_at INTEGER NOT NULL,
+        UNIQUE(source_id, guid)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_rss_items_subject ON rss_items(subject_id, read)',
     );
   }
 }

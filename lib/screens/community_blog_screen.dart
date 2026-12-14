@@ -10,7 +10,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/network/community_service.dart';
 import '../models/community_models.dart';
-import '../widgets/community_composer.dart';
+import '../widgets/app_ui.dart';
+import '../features/community/presentation/community_composer.dart';
 import '../widgets/community_loading.dart';
 import '../widgets/community_paging.dart';
 import '../widgets/community_rich_content.dart';
@@ -325,13 +326,9 @@ class _CommunityBlogListScreenState
                   ),
                   trailing: const AnimeIcon(Icons.chevron_right),
                   onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CommunityBlogScreen(
-                          blogId: blog.id,
-                          service: _service,
-                        ),
-                      ),
+                    await pushPage<void>(
+                      context,
+                      CommunityBlogScreen(blogId: blog.id, service: _service),
                     );
                     if (mounted) await _load(refresh: true);
                   },
@@ -465,18 +462,17 @@ class _CommunityBlogScreenState extends State<CommunityBlogScreen> {
                 icon: const AnimeIcon(Icons.forum_outlined),
                 label: Text('评论 · ${blog.replyCount}'),
                 onPressed: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => TopicRoute(
-                        service: _service,
-                        topic: CommunityTopic(
-                          id: blog.id,
-                          kind: CommunityTopicKind.blog,
-                          title: blog.title,
-                          author: blog.user.displayName,
-                          url: 'https://bgm.tv/blog/${blog.id}',
-                          webUrl: 'https://bgm.tv/blog/${blog.id}',
-                        ),
+                  await pushPage<void>(
+                    context,
+                    TopicRoute(
+                      service: _service,
+                      topic: CommunityTopic(
+                        id: blog.id,
+                        kind: CommunityTopicKind.blog,
+                        title: blog.title,
+                        author: blog.user.displayName,
+                        url: 'https://bgm.tv/blog/${blog.id}',
+                        webUrl: 'https://bgm.tv/blog/${blog.id}',
                       ),
                     ),
                   );

@@ -1,13 +1,12 @@
-import '../../widgets/bounded_image.dart';
-import '../../core/theme/anime_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'room_connection.dart';
+
+import '../../core/theme/anime_icon.dart';
 import 'room_comment_preview.dart';
 import 'room_comments_sheet.dart';
+import 'room_connection.dart';
 import 'room_status_chip.dart';
 import 'room_summary_view.dart';
-import '../../core/theme/app_tokens.dart';
 
 /// Current-round controls stay on the same screen. Lists and historical
 /// details live in a drawer; only the content well scrolls for large text.
@@ -101,41 +100,12 @@ class ParticipantWorkspace extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               if (!keyboard) ...[
-                                ClipRRect(
-                                  borderRadius: AppRadius.small,
-                                  child: r['subject']['cover'] != ''
-                                      ? Image.network(
-                                          c.invite!.base
-                                              .resolve(
-                                                '/cover/${r['subject']['cover']}',
-                                              )
-                                              .toString(),
-                                          width: 54,
-                                          height: 76,
-                                          cacheWidth: imageDecodeExtent(
-                                            54,
-                                            MediaQuery.devicePixelRatioOf(
-                                              context,
-                                            ),
-                                          ),
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) => SizedBox(
-                                            width: 54,
-                                            height: 76,
-                                            child: AnimeIcon(
-                                              Icons.movie_outlined,
-                                              color: colors.primary,
-                                            ),
-                                          ),
-                                        )
-                                      : Container(
-                                          width: 54,
-                                          height: 76,
-                                          color: colors.primaryContainer,
-                                          child: const AnimeIcon(
-                                            Icons.movie_outlined,
-                                          ),
-                                        ),
+                                RoomCoverThumb(
+                                  base: c.invite!.base,
+                                  cover: r['subject']['cover'] as String? ?? '',
+                                  width: 54,
+                                  height: 76,
+                                  errorIconColor: colors.primary,
                                 ),
                                 const SizedBox(width: 12),
                               ],
@@ -348,13 +318,7 @@ class ParticipantWorkspace extends StatelessWidget {
   }
 }
 
-String roomRoundStatus(Object? value) => switch (value) {
-  'open' => '评分进行中',
-  'waiting' => '等待开始',
-  'paused' => '已暂停',
-  'closed' => '已截止',
-  _ => '等待开始',
-};
+String roomRoundStatus(Object? value) => RoomStatusChip.label(value);
 
 Future<void> showParticipantDetails(
   BuildContext context, {

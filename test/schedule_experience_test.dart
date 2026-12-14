@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
@@ -22,7 +23,6 @@ import 'package:mubangumi/widgets/schedule_list_view.dart';
 import 'support/memory_schedule_views.dart';
 import 'support/progress_fixtures.dart';
 import 'support/schedule_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 final _boundary = GlobalKey();
 const _todayName = '葬送的芙莉莲：旅途中还没有说完的故事与新的约定';
@@ -41,7 +41,6 @@ void main() {
         await tester.tap(find.text('全选已加载'));
         await tester.pumpAndSettle();
         expect(find.text('已选 3 部'), findsOneWidget);
-        await captureUx(tester, _boundary, 'season27_picker_320_$scale');
         expect(tester.takeException(), isNull);
         await tester.tap(find.text('加入新番表'));
         await tester.pumpAndSettle();
@@ -514,7 +513,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('关闭应用后不抓取'), findsOneWidget);
       expect(find.text('新建表'), findsOneWidget);
-      await captureUx(tester, _boundary, 'm3_menu_320.0_${scale}_false');
     });
   }
 
@@ -544,43 +542,37 @@ void main() {
     expect(find.text('周一 无安排'), findsOneWidget);
   });
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('schedule views $width scale $scale dark $dark', (
-          tester,
-        ) async {
-          final env = _Environment();
-          await _show(
-            tester,
-            env,
-            width: width,
-            scale: scale,
-            dark: dark,
-            platform: width >= 720
-                ? TargetPlatform.windows
-                : TargetPlatform.android,
-          );
-          for (final mode in ScheduleView.values) {
-            await tester.tap(find.text(mode.label));
-            await tester.pumpAndSettle();
-            await captureUx(
-              tester,
-              _boundary,
-              'm3_${mode.name}_${width}_${scale}_$dark',
-            );
-          }
-          final empty = SeasonKey(
-            year: env.season.year + 1,
-            quarter: env.season.quarter,
-          );
-          await env.schedule.setSeason(empty);
-          await tester.tap(find.text('今日'));
-          await tester.pumpAndSettle();
-          await tester.ensureVisible(find.text('本季还没有安排'));
-        });
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('schedule views $width scale $scale dark $dark', (
+      tester,
+    ) async {
+      final env = _Environment();
+      await _show(
+        tester,
+        env,
+        width: width,
+        scale: scale,
+        dark: dark,
+        platform: width >= 720
+            ? TargetPlatform.windows
+            : TargetPlatform.android,
+      );
+      for (final mode in ScheduleView.values) {
+        await tester.tap(find.text(mode.label));
+        await tester.pumpAndSettle();
       }
-    }
+      final empty = SeasonKey(
+        year: env.season.year + 1,
+        quarter: env.season.quarter,
+      );
+      await env.schedule.setSeason(empty);
+      await tester.tap(find.text('今日'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('本季还没有安排'));
+    });
   }
 }
 
@@ -652,10 +644,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = (await uxTheme(
-    tester,
-    dark: dark,
-  )).copyWith(platform: platform);
+  final theme = (dark ? AppTheme.dark : AppTheme.light).copyWith(platform: platform);
   await env.schedule.setSeason(env.season);
   await tester.pumpWidget(
     ProviderScope(

@@ -8,7 +8,7 @@ import '../core/format/date_format.dart';
 import '../models/library_batch.dart';
 import '../state/backup_providers.dart';
 import '../state/session_controller.dart';
-import '../core/theme/app_tokens.dart';
+import '../widgets/app_ui.dart';
 
 class BackupPage extends ConsumerStatefulWidget {
   const BackupPage({super.key});
@@ -98,10 +98,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   });
   Future<void> _share() {
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box == null
-        ? const Rect.fromLTWH(0, 0, 1, 1)
-        : box.localToGlobal(Offset.zero) & box.size;
+    final origin =
+        sharePositionOriginOf(context) ?? const Rect.fromLTWH(0, 0, 1, 1);
     return _run(() async {
       await ref.read(backupFilesProvider).share(_exportReady!, origin: origin);
       if (_current) setState(() => _message = '已打开系统分享，请以所选应用的结果为准');
@@ -492,23 +490,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             changed();
           }),
   );
-  Widget _notice(String message, {bool error = false}) => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: error
-          ? Theme.of(context).colorScheme.errorContainer
-          : Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: AppRadius.medium,
-    ),
-    child: Text(
-      message,
-      style: TextStyle(
-        color: error ? Theme.of(context).colorScheme.onErrorContainer : null,
-      ),
-    ),
-  );
+  Widget _notice(String message, {bool error = false}) =>
+      AppNoticeBanner(message, error: error);
   List<Widget> _summary(
     BackupArchive archive,
     Set<BackupCategory> categories,
@@ -555,13 +538,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
               TextButton(
                 onPressed: _busy
                     ? null
-                    : () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _BackupChangesPage(
-                            account: _account!,
-                            category: category,
-                            changes: changes,
-                          ),
+                    : () => pushPage(
+                        context,
+                        _BackupChangesPage(
+                          account: _account!,
+                          category: category,
+                          changes: changes,
                         ),
                       ),
                 child: const Text('查看明细'),

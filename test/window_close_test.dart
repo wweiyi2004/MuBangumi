@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/platform/window_close.dart';
 import 'package:mubangumi/core/storage/pm_draft_store.dart';
-import 'package:mubangumi/state/pm_draft_controller.dart';
+import 'package:mubangumi/features/pm/application/pm_draft_controller.dart';
 import 'support/memory_pm_draft_repository.dart';
 
 void main() {

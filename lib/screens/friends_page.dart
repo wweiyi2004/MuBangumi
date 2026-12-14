@@ -1,3 +1,5 @@
+import '../core/json_parse.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/bounded_image.dart';
 import '../core/theme/anime_icon.dart';
 import '../state/service_providers.dart';
@@ -139,7 +141,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -169,7 +171,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
     } catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     } finally {
       if (mounted && requestId == _requestId) {
@@ -398,7 +400,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
                     );
                   }
                   final friend = items[index - 1];
-                  return _FriendTile(
+                  return FriendTile(
                     user: friend,
                     groupName:
                         groups?.groups.names[groups.groups.members[friend
@@ -419,9 +421,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
                                   .edit((g) => g.assign(friend.username, id));
                             } catch (error) {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('$error')),
-                                );
+                                showSnackMessage(context, error);
                               }
                             }
                           },
@@ -445,24 +445,13 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
         owner == ref.read(sessionProvider).user?.id &&
         _isOwnList;
     try {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('解除好友'),
-          content: Text('确定与 ${friend.displayName} 解除好友关系？'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('解除'),
-            ),
-          ],
-        ),
+      final ok = await showConfirmDialog(
+        context,
+        title: '解除好友',
+        content: '确定与 ${friend.displayName} 解除好友关系？',
+        confirmLabel: '解除',
       );
-      if (ok != true || !isCurrent()) return;
+      if (!ok || !isCurrent()) return;
       try {
         await _service.removeFriend(friend.username);
         if (!mounted || !isCurrent()) return;
@@ -475,17 +464,11 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
           if (_total > 0) _total -= 1;
           if (_nextOffset > 0) _nextOffset -= 1;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已解除与 ${friend.displayName} 的好友关系')),
-        );
+        showSnackMessage(context, '已解除与 ${friend.displayName} 的好友关系');
         await _load(refresh: true);
       } catch (error) {
         if (!mounted || !isCurrent()) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Exception: ', '')),
-          ),
-        );
+        showSnackMessage(context, cleanErrorMessage(error));
       }
     } finally {
       _removingFriend = false;
@@ -493,8 +476,9 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
   }
 }
 
-class _FriendTile extends StatelessWidget {
-  const _FriendTile({
+class FriendTile extends StatelessWidget {
+  const FriendTile({
+    super.key,
     required this.user,
     required this.onTap,
     this.onRemove,

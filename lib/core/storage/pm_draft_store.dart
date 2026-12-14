@@ -6,27 +6,30 @@ import '../../models/pm_send_command.dart';
 import '../../models/pm_draft.dart';
 export '../../models/pm_draft.dart';
 import 'pm_outbox_repository.dart';
-import 'serial_task_queue.dart';
 import 'sqlite_support.dart';
 
 final pmDraftRepositoryProvider = Provider<PmDraftRepository>(
   (ref) => PmDraftStore.shared,
 );
 
-class PmDraftStore
+class PmDraftStore extends PersonalSqliteStore
     implements PmDraftRepository, PmOutboxRepository, PmRecipientBindings {
-  PmDraftStore({this.databasePath});
+  PmDraftStore({super.databasePath});
   static final shared = PmDraftStore();
-  final String? databasePath;
-  final _connection = SqliteConnection();
-  final _writes = SerialTaskQueue();
 
+  @override
+  String get databaseName => 'mubangumi_pm_drafts.sqlite';
+
+  @override
+  int get databaseVersion => 2;
+
+  Future<Database> _open() => openStoreDatabase();
   Future<T> _write<T>(Future<T> Function(Database db) action) =>
-      _writes.run(() async => action(await _open()));
+      runDbWrite(action);
 
   @override
   Future<PmDraftSlot> read(int ownerId, String id) async {
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'pm_draft',
       where: 'owner_id = ? AND draft_id = ?',
@@ -37,7 +40,7 @@ class PmDraftStore
 
   @override
   Future<PmDraftSlot?> findCompose(int ownerId, {String? recipient}) async {
-    await _writes.done;
+    await flushWrites();
     final target = recipient?.trim().toLowerCase() ?? '';
     final rows = await (await _open()).query(
       'pm_draft',
@@ -56,7 +59,7 @@ class PmDraftStore
 
   @override
   Future<List<PmDraft>> listCompose(int ownerId) async {
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'pm_draft',
       where: 'owner_id = ? AND kind = ? AND deleted = 0',
@@ -157,11 +160,6 @@ class PmDraftStore
     );
   }
 
-  Future<String> databaseForBackup() async {
-    await _writes.done;
-    return (await _open()).path;
-  }
-
   @override
   Future<PmEnqueuedDraft> enqueueDraft(
     PmDraft draft, {
@@ -260,7 +258,7 @@ class PmDraftStore
 
   @override
   Future<List<PmSendCommand>> outboxFor(int ownerId) async {
-    await _writes.done;
+    await flushWrites();
     final rows = await (await _open()).query(
       'pm_send_queue',
       where: 'owner_id = ?',
@@ -361,34 +359,19 @@ class PmDraftStore
     );
   }
 
-  Future<Database> _open() => _connection.open(_create);
-
-  Future<Database> _create() async {
-    final factory = sqliteFactory;
-    return factory.openDatabase(
-      databasePath ??
-          await PersonalDatabasePaths.resolve('mubangumi_pm_drafts.sqlite'),
-      options: OpenDatabaseOptions(
-        onConfigure: configurePersonalDatabase,
-        version: 2,
-        onUpgrade: (db, oldVersion, newVersion) async {
-          if (oldVersion < 2) await _createOutbox(db);
-        },
-        onCreate: (db, _) async {
-          await db.execute(
-            '''CREATE TABLE pm_draft (change_id INTEGER PRIMARY KEY AUTOINCREMENT,
-          owner_id INTEGER NOT NULL, draft_id TEXT NOT NULL, kind TEXT NOT NULL,
-          recipient_key TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL,
-          deleted INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(owner_id, draft_id))''',
-          );
-          await _createOutbox(db);
-        },
-      ),
-    );
+  @override
+  Future<void> onUpgradeDatabase(Database db, int oldVersion, int _) async {
+    if (oldVersion < 2) await _createOutbox(db);
   }
 
-  Future<void> close() async {
-    await _writes.done;
-    await _connection.close();
+  @override
+  Future<void> onCreateDatabase(Database db, int _) async {
+    await db.execute(
+      '''CREATE TABLE pm_draft (change_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_id INTEGER NOT NULL, draft_id TEXT NOT NULL, kind TEXT NOT NULL,
+      recipient_key TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL,
+      deleted INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(owner_id, draft_id))''',
+    );
+    await _createOutbox(db);
   }
 }

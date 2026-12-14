@@ -14,6 +14,7 @@ import '../widgets/home_pins_sheet.dart';
 import '../widgets/home_greeting_clock.dart';
 import '../widgets/episode_grid_sheet.dart';
 import '../widgets/friend_qr_actions.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/subject_widgets.dart';
 import '../widgets/collection_sync_status.dart';
 import '../widgets/continue_watching_tile.dart';
@@ -86,12 +87,8 @@ class HomePage extends ConsumerWidget {
     );
     final quickActions = _HomeQuickActions(
       onSchedule: onSchedule,
-      onCalendar: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const CalendarPage())),
-      onRecommend: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const FanRecommendPage())),
+      onCalendar: () => pushPage<void>(context, const CalendarPage()),
+      onRecommend: () => pushPage<void>(context, const FanRecommendPage()),
       onDiscover: onDiscover,
     );
     return Column(
@@ -312,11 +309,8 @@ class HomePage extends ConsumerWidget {
     }
   }
 
-  void _openDetail(BuildContext context, Subject subject) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => SubjectRoute(subject: subject)));
-  }
+  void _openDetail(BuildContext context, Subject subject) =>
+      pushPage<void>(context, SubjectRoute(subject: subject));
 
   Widget _buildHeader(
     BuildContext context,
@@ -347,13 +341,7 @@ class HomePage extends ConsumerWidget {
                       ? VisualDensity.compact
                       : VisualDensity.standard,
                   tooltip: unread > 0 ? '电波提醒（$unread 未读）' : '电波提醒',
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const NotifyPage(),
-                      ),
-                    );
-                  },
+                  onPressed: () => pushPage<void>(context, const NotifyPage()),
                   icon: Badge(
                     isLabelVisible: unread > 0,
                     label: Text(unread > 99 ? '99+' : '$unread'),
@@ -433,9 +421,7 @@ class _HomeEmptyActions extends StatelessWidget {
     children: [
       if (offerIntake) ...[
         FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const WatchedIntakePage()),
-          ),
+          onPressed: () => pushPage<void>(context, const WatchedIntakePage()),
           icon: const AnimeIcon(Icons.auto_awesome_rounded),
           label: const Text('我看过很多'),
         ),

@@ -24,7 +24,10 @@ abstract final class AppRouter {
       usePrimaryScrollController: route.usePrimaryScrollController,
     ),
     IndexDetailRoute() => BangumiIndexDetailPage(indexId: route.indexId),
-    SubjectRoute() => SubjectDetailScreen(subject: route.subject),
+    SubjectRoute() => SubjectDetailScreen(
+      subject: route.subject,
+      sceneMatch: route.sceneMatch,
+    ),
     SubjectStaffRoute() => SubjectStaffPage(
       subject: route.subject,
       seed: route.seed,

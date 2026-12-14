@@ -273,60 +273,24 @@ class BangumiApi {
     int? maxItems,
     Future<bool> Function(List<UserCollection> items)? onPage,
   }) async {
-    // Larger pages cut request count for big libraries.
-    const limit = 100;
-    var offset = 0;
-    var total = 0;
-    final result = <UserCollection>[];
-    final pageSize = maxItems == null
-        ? limit
-        : maxItems < limit
-        ? maxItems
-        : limit;
-
-    do {
-      final response = await _request(
-        () => _dio.get<Map<String, dynamic>>(
-          '/users/${Uri.encodeComponent(username)}/collections',
-          queryParameters: {
-            if (subjectType != null) 'subject_type': subjectType.value,
-            if (collectionType != null) 'type': collectionType.value,
-            'limit': pageSize,
-            'offset': offset,
-          },
-        ),
-      );
-      final json = response.data ?? const <String, dynamic>{};
-      final page = (json['data'] as List? ?? const [])
-          .whereType<Map>()
-          .map(
-            (item) => UserCollection.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .toList();
-      total = (json['total'] as num?)?.toInt() ?? page.length;
-      result.addAll(page);
-      offset += page.length;
-      if (page.isEmpty) break;
-      if (maxItems != null && result.length >= maxItems) {
-        break;
-      }
-      // Provisional cumulative results; false stops a no-longer-needed load.
-      if (offset < total &&
-          onPage != null &&
-          !await onPage(List<UserCollection>.unmodifiable(result))) {
-        break;
-      }
-    } while (offset < total);
-
+    final result = await _fetchAllPages<UserCollection>(
+      '/users/${Uri.encodeComponent(username)}/collections',
+      query: {
+        if (subjectType != null) 'subject_type': subjectType.value,
+        if (collectionType != null) 'type': collectionType.value,
+      },
+      parse: UserCollection.fromJson,
+      maxItems: maxItems,
+      onPage: onPage,
+    );
     result.sort((a, b) {
       final aTime = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       final bTime = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       return bTime.compareTo(aTime);
     });
-    if (maxItems != null && result.length > maxItems) {
-      return result.take(maxItems).toList();
-    }
-    return result;
+    return maxItems != null && result.length > maxItems
+        ? result.take(maxItems).toList()
+        : result;
   }
 
   /// Backward-compatible alias for anime-only collections.
@@ -396,14 +360,16 @@ class BangumiApi {
     );
   }
 
-  Future<List<CharacterDetail>> searchCharacters(
-    String keyword, {
-    int limit = 24,
-    int offset = 0,
+  Future<List<T>> _searchMono<T>(
+    String path,
+    String keyword,
+    T Function(Map<String, dynamic>) parse, {
+    required int limit,
+    required int offset,
   }) async {
     final response = await _request(
       () => _dio.post<Map<String, dynamic>>(
-        '/search/characters',
+        path,
         queryParameters: BangumiSupport.pageQuery(limit: limit, offset: offset),
         data: {
           'keyword': keyword,
@@ -412,39 +378,35 @@ class BangumiApi {
       ),
       checkToken: false,
     );
-    final data = response.data?['data'];
-    if (data is! List) return const [];
     return [
-      for (final item in data)
-        if (item is Map)
-          BangumiSupport.parseCharacterDetail(Map<String, dynamic>.from(item)),
+      for (final item in response.data?['data'] as List? ?? const [])
+        if (item is Map) parse(Map<String, dynamic>.from(item)),
     ];
   }
+
+  Future<List<CharacterDetail>> searchCharacters(
+    String keyword, {
+    int limit = 24,
+    int offset = 0,
+  }) => _searchMono(
+    '/search/characters',
+    keyword,
+    BangumiSupport.parseCharacterDetail,
+    limit: limit,
+    offset: offset,
+  );
 
   Future<List<PersonDetail>> searchPersons(
     String keyword, {
     int limit = 24,
     int offset = 0,
-  }) async {
-    final response = await _request(
-      () => _dio.post<Map<String, dynamic>>(
-        '/search/persons',
-        queryParameters: BangumiSupport.pageQuery(limit: limit, offset: offset),
-        data: {
-          'keyword': keyword,
-          'filter': {'nsfw': false},
-        },
-      ),
-      checkToken: false,
-    );
-    final data = response.data?['data'];
-    if (data is! List) return const [];
-    return [
-      for (final item in data)
-        if (item is Map)
-          BangumiSupport.parsePersonDetail(Map<String, dynamic>.from(item)),
-    ];
-  }
+  }) => _searchMono(
+    '/search/persons',
+    keyword,
+    BangumiSupport.parsePersonDetail,
+    limit: limit,
+    offset: offset,
+  );
 
   Future<List<Subject>> browseSeason({required int year, required int month}) =>
       browseSubjects(
@@ -503,90 +465,81 @@ class BangumiApi {
     }
   }
 
-  Future<List<SubjectCharacter>> getSubjectCharacters(int subjectId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/subjects/$subjectId/characters'),
+  Future<List<T>> _getPublicList<T>(
+    String path,
+    List<T> Function(List<dynamic>?) parse,
+  ) async => parse(
+    (await _request(
+      () => _dio.get<List<dynamic>>(path),
       checkToken: false,
-    );
-    return BangumiSupport.parseCharacters(response.data);
-  }
+    )).data,
+  );
 
-  Future<List<SubjectPerson>> getSubjectPersons(int subjectId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/subjects/$subjectId/persons'),
-      checkToken: false,
-    );
-    return BangumiSupport.parsePersons(response.data);
-  }
+  Future<T> _getPublicMap<T>(
+    String path,
+    T Function(Map<String, dynamic>) parse,
+  ) async => parse(
+    (await _request(
+          () => _dio.get<Map<String, dynamic>>(path),
+          checkToken: false,
+        )).data ??
+        const {},
+  );
 
-  Future<List<RelatedSubject>> getRelatedSubjects(int subjectId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/subjects/$subjectId/subjects'),
-      checkToken: false,
-    );
-    return BangumiSupport.parseRelatedSubjects(response.data);
-  }
+  Future<List<SubjectCharacter>> getSubjectCharacters(int subjectId) =>
+      _getPublicList(
+        '/subjects/$subjectId/characters',
+        BangumiSupport.parseCharacters,
+      );
 
-  Future<CharacterDetail> getCharacter(int characterId) async {
-    final response = await _request(
-      () => _dio.get<Map<String, dynamic>>('/characters/$characterId'),
-      checkToken: false,
-    );
-    return BangumiSupport.parseCharacterDetail(response.data ?? const {});
-  }
+  Future<List<SubjectPerson>> getSubjectPersons(int subjectId) =>
+      _getPublicList(
+        '/subjects/$subjectId/persons',
+        BangumiSupport.parsePersons,
+      );
 
-  Future<List<MonoLinkedSubject>> getCharacterSubjects(int characterId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/characters/$characterId/subjects'),
-      checkToken: false,
-    );
-    return BangumiSupport.parseMonoSubjects(response.data);
-  }
+  Future<List<RelatedSubject>> getRelatedSubjects(int subjectId) =>
+      _getPublicList(
+        '/subjects/$subjectId/subjects',
+        BangumiSupport.parseRelatedSubjects,
+      );
 
-  Future<List<MonoLinkedPerson>> getCharacterPersons(int characterId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/characters/$characterId/persons'),
-      checkToken: false,
-    );
-    return BangumiSupport.parseCharacterPersons(response.data);
-  }
+  Future<CharacterDetail> getCharacter(int characterId) =>
+      _getPublicMap('/characters/$characterId', BangumiSupport.parseCharacterDetail);
 
-  Future<PersonDetail> getPerson(int personId) async {
-    final response = await _request(
-      () => _dio.get<Map<String, dynamic>>('/persons/$personId'),
-      checkToken: false,
-    );
-    return BangumiSupport.parsePersonDetail(response.data ?? const {});
-  }
+  Future<List<MonoLinkedSubject>> getCharacterSubjects(int characterId) =>
+      _getPublicList(
+        '/characters/$characterId/subjects',
+        BangumiSupport.parseMonoSubjects,
+      );
 
-  Future<List<MonoLinkedSubject>> getPersonSubjects(int personId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/persons/$personId/subjects'),
-      checkToken: false,
-    );
-    return BangumiSupport.parseMonoSubjects(response.data);
-  }
+  Future<List<MonoLinkedPerson>> getCharacterPersons(int characterId) =>
+      _getPublicList(
+        '/characters/$characterId/persons',
+        BangumiSupport.parseCharacterPersons,
+      );
 
-  Future<List<MonoLinkedCharacter>> getPersonCharacters(int personId) async {
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('/persons/$personId/characters'),
-      checkToken: false,
-    );
-    return BangumiSupport.parsePersonCharacters(response.data);
-  }
+  Future<PersonDetail> getPerson(int personId) =>
+      _getPublicMap('/persons/$personId', BangumiSupport.parsePersonDetail);
+
+  Future<List<MonoLinkedSubject>> getPersonSubjects(int personId) =>
+      _getPublicList(
+        '/persons/$personId/subjects',
+        BangumiSupport.parseMonoSubjects,
+      );
+
+  Future<List<MonoLinkedCharacter>> getPersonCharacters(int personId) =>
+      _getPublicList(
+        '/persons/$personId/characters',
+        BangumiSupport.parsePersonCharacters,
+      );
 
   /// Official weekly broadcast calendar (not local 新番表).
-  ///
-  /// Bangumi serves this on the **legacy** root (`/calendar`), not under OpenAPI
-  /// `/v0`. Using the Dio baseUrl would hit `/v0/calendar` and 404.
-  Future<List<CalendarDay>> getCalendar() async {
-    final route = BangumiEndpoints.route;
-    final response = await _request(
-      () => _dio.get<List<dynamic>>('${route.apiRootUrl}/calendar'),
-      checkToken: false,
-    );
-    return BangumiSupport.parseCalendar(response.data);
-  }
+  /// Bangumi serves this on the legacy root (`/calendar`), not under `/v0`.
+  Future<List<CalendarDay>> getCalendar() => _getPublicList(
+    '${BangumiEndpoints.route.apiRootUrl}/calendar',
+    BangumiSupport.parseCalendar,
+  );
 
   /// Public subject comments (吐槽), scraped from the bgm.tv website page.
   ///
@@ -625,32 +578,11 @@ class BangumiApi {
     int subjectId, {
     int? episodeType = 0,
   }) async {
-    final result = <Episode>[];
-    var offset = 0;
-    const limit = 100;
-    var total = 0;
-    do {
-      final response = await _request(
-        () => _dio.get<Map<String, dynamic>>(
-          '/episodes',
-          queryParameters: {
-            'subject_id': subjectId,
-            'type': ?episodeType,
-            'limit': limit,
-            'offset': offset,
-          },
-        ),
-      );
-      final json = response.data ?? const <String, dynamic>{};
-      final page = (json['data'] as List? ?? const [])
-          .whereType<Map>()
-          .map((item) => Episode.fromJson(Map<String, dynamic>.from(item)))
-          .toList();
-      total = (json['total'] as num?)?.toInt() ?? page.length;
-      result.addAll(page);
-      offset += page.length;
-      if (page.isEmpty) break;
-    } while (offset < total);
+    final result = await _fetchAllPages<Episode>(
+      '/episodes',
+      query: {'subject_id': subjectId, 'type': ?episodeType},
+      parse: Episode.fromJson,
+    );
     result.sort((a, b) => a.sort.compareTo(b.sort));
     return result;
   }
@@ -661,35 +593,51 @@ class BangumiApi {
     int subjectId, {
     int? episodeType = 0,
   }) async {
-    final result = <UserEpisodeCollection>[];
-    var offset = 0;
+    final result = await _fetchAllPages<UserEpisodeCollection>(
+      '/users/-/collections/$subjectId/episodes',
+      query: {'episode_type': ?episodeType},
+      parse: UserEpisodeCollection.fromJson,
+    );
+    result.sort((a, b) => a.episode.sort.compareTo(b.episode.sort));
+    return result;
+  }
+
+  Future<List<T>> _fetchAllPages<T>(
+    String path, {
+    required Map<String, dynamic> query,
+    required T Function(Map<String, dynamic>) parse,
+    int? maxItems,
+    Future<bool> Function(List<T> items)? onPage,
+  }) async {
     const limit = 100;
+    final pageSize = maxItems != null && maxItems < limit ? maxItems : limit;
+    var offset = 0;
     var total = 0;
+    final result = <T>[];
     do {
       final response = await _request(
         () => _dio.get<Map<String, dynamic>>(
-          '/users/-/collections/$subjectId/episodes',
-          queryParameters: {
-            'episode_type': ?episodeType,
-            'limit': limit,
-            'offset': offset,
-          },
+          path,
+          queryParameters: {...query, 'limit': pageSize, 'offset': offset},
         ),
       );
       final json = response.data ?? const <String, dynamic>{};
-      final page = (json['data'] as List? ?? const [])
-          .whereType<Map>()
-          .map(
-            (item) =>
-                UserEpisodeCollection.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .toList();
+      final page = [
+        for (final item in json['data'] as List? ?? const [])
+          if (item is Map) parse(Map<String, dynamic>.from(item)),
+      ];
       total = (json['total'] as num?)?.toInt() ?? page.length;
       result.addAll(page);
       offset += page.length;
-      if (page.isEmpty) break;
+      if (page.isEmpty || (maxItems != null && result.length >= maxItems)) {
+        break;
+      }
+      if (offset < total &&
+          onPage != null &&
+          !await onPage(List<T>.unmodifiable(result))) {
+        break;
+      }
     } while (offset < total);
-    result.sort((a, b) => a.episode.sort.compareTo(b.episode.sort));
     return result;
   }
 

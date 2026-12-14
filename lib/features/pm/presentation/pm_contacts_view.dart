@@ -1,13 +1,14 @@
-import '../../../widgets/content_loading.dart';
-import '../../../models/pm_send_command.dart';
-import '../../../core/theme/anime_icon.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import '../../../models/pm_contact.dart';
-import '../../../state/pm_contacts_controller.dart';
-import '../../../widgets/social_chat_style.dart';
-import 'pm_avatar.dart';
+
+import '../../../core/theme/anime_icon.dart';
+import '../../../models/pm_send_command.dart';
+import '../../../widgets/content_loading.dart';
 import '../../../widgets/projection_art.dart';
+import '../../../widgets/social_chat_style.dart';
+import '../application/pm_contacts_controller.dart';
+import '../domain/pm_contact.dart';
+import 'pm_avatar.dart';
 
 class PmContactsView extends StatelessWidget {
   const PmContactsView({

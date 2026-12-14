@@ -9,7 +9,7 @@ import '../core/insights/subject_meta_insights.dart';
 import '../core/network/bangumi_support.dart';
 import '../models/bangumi_models.dart';
 import '../navigation/app_destination.dart';
-import '../state/session_controller.dart';
+import '../state/app_providers.dart';
 
 class SubjectStaffPage extends ConsumerStatefulWidget {
   const SubjectStaffPage({

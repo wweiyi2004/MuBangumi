@@ -7,50 +7,36 @@ import '../core/format/date_format.dart';
 import '../models/rss_models.dart';
 import '../models/schedule_models.dart';
 import '../state/rss_controller.dart';
+import '../widgets/app_ui.dart';
 import '../widgets/subject_widgets.dart';
 import '../core/theme/app_tokens.dart';
 
-Future<void> showRssSourcesSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    constraints: const BoxConstraints(maxWidth: 720),
-    builder: (_) => const _RssSourcesSheet(),
-  );
-}
+Future<void> showRssSourcesSheet(BuildContext context) => showAppModalSheet<void>(
+  context,
+  maxWidth: 720,
+  builder: (_) => const _RssSourcesSheet(),
+);
 
 Future<void> showRssBindSheet(
   BuildContext context, {
   required ScheduleItem item,
   required SeasonKey season,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    constraints: const BoxConstraints(maxWidth: 720),
-    builder: (_) => _RssBindSheet(item: item, season: season),
-  );
-}
+}) => showAppModalSheet<void>(
+  context,
+  maxWidth: 720,
+  builder: (_) => _RssBindSheet(item: item, season: season),
+);
 
 Future<void> showRssUpdatesSheet(
   BuildContext context, {
   int? subjectId,
   String? subjectName,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    constraints: const BoxConstraints(maxWidth: 720),
-    builder: (_) =>
-        _RssUpdatesSheet(subjectId: subjectId, subjectName: subjectName),
-  );
-}
+}) => showAppModalSheet<void>(
+  context,
+  maxWidth: 720,
+  builder: (_) =>
+      _RssUpdatesSheet(subjectId: subjectId, subjectName: subjectName),
+);
 
 class _RssSourcesSheet extends ConsumerStatefulWidget {
   const _RssSourcesSheet();

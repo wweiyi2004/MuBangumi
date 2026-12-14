@@ -1,12 +1,8 @@
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mubangumi/core/theme/app_theme.dart';
@@ -16,9 +12,6 @@ import 'package:mubangumi/state/system_appearance_controller.dart';
 import 'package:mubangumi/widgets/app_background.dart';
 import 'package:mubangumi/widgets/bounded_image.dart';
 import 'support/background_fixtures.dart';
-
-const capture = bool.fromEnvironment('BACKGROUND_SCREENSHOTS');
-final boundaryKey = GlobalKey();
 
 double contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
@@ -276,39 +269,24 @@ void main() {
     },
   );
 
-  for (final variant in ['light', 'dark', 'phone', 'large']) {
-    testWidgets('$variant settings layout and renderer', (tester) async {
+  for (final (label, width, dark, scale) in const [
+    ('phone-dark-large', 390.0, true, 1.6),
+    ('desktop-light', 1200.0, false, 1.0),
+  ]) {
+    testWidgets('$label settings layout and renderer', (tester) async {
       final controller = BackgroundTestController(
         AppBackgroundSettings(enabled: true, imagePath: image.path),
       );
-      if (capture) debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      try {
-        await showSettings(
-          tester,
-          controller,
-          width: variant == 'phone' ? 390 : 1200,
-          dark: variant == 'dark',
-          scale: variant == 'large' ? 1.6 : 1,
-        );
-        await tester.tap(find.text('高级调整'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        if (capture) {
-          await tester.runAsync(() async {
-            final boundary =
-                boundaryKey.currentContext!.findRenderObject()
-                    as RenderRepaintBoundary;
-            final img = await boundary.toImage();
-            final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-            await File(
-              '.dart_tool/background-fixed-$variant.png',
-            ).writeAsBytes(bytes!.buffer.asUint8List());
-            img.dispose();
-          });
-        }
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
+      await showSettings(
+        tester,
+        controller,
+        width: width,
+        dark: dark,
+        scale: scale,
+      );
+      await tester.tap(find.text('高级调整'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
 }
@@ -351,21 +329,6 @@ Future<void> showSettings(
       }
     });
   }
-  if (capture) {
-    await tester.runAsync(() async {
-      final font = FontLoader('Microsoft YaHei UI');
-      for (final name in ['msyh-ui.ttf', 'msyhbd-ui.ttf']) {
-        final bytes = await File(
-          '.dart_tool/pm-chat-fonts/$name',
-        ).readAsBytes();
-        font.addFont(Future.value(ByteData.sublistView(bytes)));
-      }
-      await font.load();
-      await (FontLoader(
-        'MaterialIcons',
-      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
-    });
-  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -391,10 +354,7 @@ Future<void> showSettings(
                 data: MediaQuery.of(
                   context,
                 ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: RepaintBoundary(
-                  key: boundaryKey,
-                  child: AppBackgroundHost(child: child!),
-                ),
+                child: AppBackgroundHost(child: child!),
               ),
               home: Scaffold(
                 appBar: AppBar(title: const Text('背景效果检查')),

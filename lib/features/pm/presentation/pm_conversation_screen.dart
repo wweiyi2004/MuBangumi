@@ -1,22 +1,25 @@
-import 'pm_queue_action.dart';
-import '../../../widgets/content_loading.dart';
-import '../../../core/theme/anime_icon.dart';
-import '../../../state/service_providers.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../../widgets/social_chat_style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../models/pm_models.dart';
-import '../../../core/network/pm_service.dart';
-import '../../../widgets/pm_draft_editor.dart';
+
 import '../../../core/storage/pm_draft_store.dart';
-import 'pm_session_listener.dart';
-import '../../../state/session_controller.dart';
-import 'pm_chat_widgets.dart';
-import 'pm_avatar.dart';
-import '../../../state/pm_send_queue_controller.dart';
+import '../../../core/theme/anime_icon.dart';
+import '../../../models/pm_models.dart';
 import '../../../models/pm_send_command.dart';
+import '../../../state/service_providers.dart';
+import '../../../state/session_controller.dart';
+import '../../../widgets/content_loading.dart';
+import '../../../widgets/social_chat_style.dart';
+import '../application/pm_send_queue_controller.dart';
+import '../data/pm_service.dart';
+import '../pm_providers.dart';
+import 'pm_avatar.dart';
+import 'pm_chat_widgets.dart';
+import 'pm_draft_editor.dart';
+import 'pm_queue_action.dart';
 import 'pm_send_queue_view.dart';
+import 'pm_session_listener.dart';
 
 class PmConversationScreen extends ConsumerStatefulWidget {
   const PmConversationScreen({

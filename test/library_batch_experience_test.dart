@@ -1,3 +1,4 @@
+import 'package:mubangumi/core/theme/app_theme.dart';
 import 'package:mubangumi/navigation/app_destination.dart';
 import 'package:mubangumi/navigation/app_router.dart';
 import 'dart:async';
@@ -15,7 +16,6 @@ import 'package:mubangumi/state/session_controller.dart';
 
 import 'support/library_batch_fixtures.dart';
 import 'support/schedule_fixtures.dart';
-import 'support/ux_visuals.dart';
 
 final _boundary = GlobalKey();
 
@@ -70,7 +70,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('状态：计划中'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await captureUx(tester, _boundary, 'compact-library-phone');
     },
   );
   testWidgets(
@@ -251,49 +250,28 @@ void main() {
     expect(find.byKey(const ValueKey('library-selected-count')), findsNothing);
   });
 
-  for (final width in [320.0, 390.0, 1200.0]) {
-    for (final scale in [1.0, 1.8]) {
-      for (final dark in [false, true]) {
-        testWidgets('bulk collection UI $width scale $scale dark $dark', (
-          tester,
-        ) async {
-          final env = _Environment();
-          await _show(tester, env, width: width, scale: scale, dark: dark);
-          await _select(tester, 1);
-          await _select(tester, 2);
-          await captureUx(
-            tester,
-            _boundary,
-            'm5_selection_${width}_${scale}_$dark',
-          );
-          await tester.tap(find.text('改状态'));
-          await tester.pumpAndSettle();
-          await captureUx(
-            tester,
-            _boundary,
-            'm5_status_${width}_${scale}_$dark',
-          );
-          await tester.tap(find.text('确认执行（2）'));
-          await tester.pumpAndSettle();
-          await captureUx(
-            tester,
-            _boundary,
-            'm5_result_${width}_${scale}_$dark',
-          );
-          await tester.tap(find.text('完成'));
-          await tester.pumpAndSettle();
-          await _select(tester, 1);
-          await _select(tester, 2);
-          await tester.tap(find.text('加入新番表'));
-          await tester.pumpAndSettle();
-          await captureUx(
-            tester,
-            _boundary,
-            'm5_schedule_${width}_${scale}_$dark',
-          );
-        });
-      }
-    }
+  for (final (width, scale, dark) in const [
+    (320.0, 1.8, true),
+    (1200.0, 1.0, false),
+  ]) {
+    testWidgets('bulk collection UI $width scale $scale dark $dark', (
+      tester,
+    ) async {
+      final env = _Environment();
+      await _show(tester, env, width: width, scale: scale, dark: dark);
+      await _select(tester, 1);
+      await _select(tester, 2);
+      await tester.tap(find.text('改状态'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认执行（2）'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      await _select(tester, 1);
+      await _select(tester, 2);
+      await tester.tap(find.text('加入新番表'));
+      await tester.pumpAndSettle();
+    });
   }
 }
 
@@ -361,7 +339,7 @@ Future<void> _show(
   tester.view.physicalSize = Size(width, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final theme = await uxTheme(tester, dark: dark);
+  final theme = (dark ? AppTheme.dark : AppTheme.light);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [

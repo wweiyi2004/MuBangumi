@@ -414,12 +414,7 @@ class _TimelineProgressPanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          episode == null
-                              ? _batchProgressText(progress)
-                              : [
-                                  _episodeLabel(episode),
-                                  if (episode.title.isNotEmpty) episode.title,
-                                ].join(' · '),
+                          progress.subtitleText,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -440,7 +435,7 @@ class _TimelineProgressPanel extends StatelessWidget {
               ),
               const SizedBox(height: 9),
               if (episode != null)
-                _EpisodeGridCell(label: _episodeLabel(episode), active: true)
+                _EpisodeGridCell(label: episode.shortLabel, active: true)
               else
                 _BatchEpisodeGrid(progress: progress),
             ],
@@ -639,34 +634,6 @@ class _TimelineReplyView extends StatelessWidget {
       ),
     ],
   );
-}
-
-String _episodeLabel(CommunityTimelineEpisode episode) {
-  final prefix = switch (episode.type) {
-    1 => 'SP',
-    2 => 'OP',
-    3 => 'ED',
-    4 => 'PV',
-    5 => 'MAD',
-    6 => 'OTHER',
-    _ => 'EP',
-  };
-  final sort = episode.sort == episode.sort.roundToDouble()
-      ? episode.sort.toInt().toString()
-      : episode.sort.toStringAsFixed(1);
-  return '$prefix.$sort';
-}
-
-String _batchProgressText(CommunityTimelineProgress progress) {
-  final episode = progress.episodeProgress;
-  final volume = progress.volumeProgress;
-  final parts = <String>[
-    if (volume != null)
-      '第 $volume${progress.volumeTotal.isEmpty ? '' : '/${progress.volumeTotal}'} 卷',
-    if (episode != null)
-      '第 $episode${progress.episodeTotal.isEmpty ? '' : '/${progress.episodeTotal}'} 话',
-  ];
-  return parts.isEmpty ? '更新了章节进度' : '进度 ${parts.join(' · ')}';
 }
 
 class _TimelineCover extends StatelessWidget {

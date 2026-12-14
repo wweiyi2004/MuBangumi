@@ -1,28 +1,28 @@
-import 'qr_payload_reader.dart';
-export 'qr_payload_reader.dart';
-import '../state/service_providers.dart';
-import '../navigation/app_destination.dart';
-
+import 'package:banjian_server/banjian_server.dart';
 import 'package:flutter/material.dart';
 
+import '../core/json_parse.dart';
 import '../core/network/community_service.dart';
-import '../core/social/community_qr.dart';
-import '../core/shortcuts/shared_bangumi_link.dart';
-import '../models/bangumi_models.dart';
-import '../screens/config_transfer_page.dart';
 import '../core/sharing/config_transfer.dart';
+import '../core/shortcuts/shared_bangumi_link.dart';
+import '../core/social/community_qr.dart';
+import '../features/anime_appreciation/room_participation_page.dart';
+import '../models/bangumi_models.dart';
+import '../navigation/app_destination.dart';
+import '../screens/config_transfer_page.dart';
+import '../state/service_providers.dart';
+import 'app_ui.dart';
 import 'friend_qr_sheet.dart';
+import 'qr_payload_reader.dart';
 import 'subject_widgets.dart';
-import 'package:banjian_server/banjian_server.dart';
-import '../features/anime_appreciation/room_pages.dart';
 
-Future<void> showMyFriendQr(BuildContext context, BangumiUser user) {
-  return showFriendQrSheet(context, user, mine: true);
-}
+export 'qr_payload_reader.dart';
 
-Future<void> showFriendQr(BuildContext context, BangumiUser user) {
-  return showFriendQrSheet(context, user);
-}
+Future<void> showMyFriendQr(BuildContext context, BangumiUser user) =>
+    showFriendQrSheet(context, user, mine: true);
+
+Future<void> showFriendQr(BuildContext context, BangumiUser user) =>
+    showFriendQrSheet(context, user);
 
 Future<bool> scanAndAddFriend(
   BuildContext context, {
@@ -39,24 +39,16 @@ Future<bool> scanAndAddFriend(
   if (raw.trim().startsWith(configQrPrefix)) {
     try {
       ConfigInvitation.parse(raw.trim());
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ConfigTransferPage(invitation: raw.trim()),
-        ),
-      );
+      await pushPage<void>(context, ConfigTransferPage(invitation: raw.trim()));
     } catch (error) {
-      if (context.mounted) {
-        showAppMessage(context, '$error'.replaceFirst('FormatException: ', ''));
-      }
+      if (context.mounted) showAppMessage(context, cleanErrorMessage(error));
     }
     return false;
   }
 
   final shared = SharedBangumiLink.parse(raw.trim());
   if (shared != null) {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => SharedLinkRoute(link: shared)),
-    );
+    await pushPage<void>(context, SharedLinkRoute(link: shared));
     return false;
   }
 
@@ -76,21 +68,17 @@ Future<bool> scanAndAddFriend(
       if (!context.mounted || revision != backend.identityRevision) {
         return false;
       }
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => GroupRoute(
-            group: detail.group,
-            initialDetail: detail,
-            service: backend,
-          ),
+      await pushPage<void>(
+        context,
+        GroupRoute(
+          group: detail.group,
+          initialDetail: detail,
+          service: backend,
         ),
       );
     } catch (error) {
       if (context.mounted) {
-        showAppMessage(
-          context,
-          '无法打开小组：${error.toString().replaceFirst('Exception: ', '')}',
-        );
+        showAppMessage(context, '无法打开小组：${cleanErrorMessage(error)}');
       }
     }
     return false;
@@ -111,26 +99,13 @@ Future<bool> scanAndAddFriend(
   }
   if (!context.mounted || revision != backend.identityRevision) return false;
 
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('加为好友'),
-      content: Text('确定添加 @$username 为好友？'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('添加'),
-        ),
-      ],
-    ),
+  final confirmed = await showConfirmDialog(
+    context,
+    title: '加为好友',
+    content: '确定添加 @$username 为好友？',
+    confirmLabel: '添加',
   );
-  if (confirmed != true ||
-      !context.mounted ||
-      revision != backend.identityRevision) {
+  if (!confirmed || !context.mounted || revision != backend.identityRevision) {
     return false;
   }
 
@@ -139,9 +114,7 @@ Future<bool> scanAndAddFriend(
     if (context.mounted) showAppMessage(context, '已发送 / 添加好友');
     return true;
   } catch (error) {
-    if (context.mounted) {
-      showAppMessage(context, error.toString().replaceFirst('Exception: ', ''));
-    }
+    if (context.mounted) showAppMessage(context, cleanErrorMessage(error));
     return false;
   }
 }

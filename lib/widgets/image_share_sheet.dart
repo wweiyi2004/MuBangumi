@@ -1,10 +1,13 @@
-import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
 import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../core/sharing/image_export.dart';
 import '../core/social/friend_qr_export.dart';
 import '../core/theme/anime_icon.dart';
+import 'app_ui.dart';
 
 Future<void> showImageShareSheet(
   BuildContext context, {
@@ -14,15 +17,9 @@ Future<void> showImageShareSheet(
   String subtitle = '',
   double width = 960,
   List<ImageProvider> images = const [],
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  constraints: const BoxConstraints(maxWidth: 640),
-  shape: const RoundedRectangleBorder(
-    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-  ),
+}) => showAppModalSheet<void>(
+  context,
+  topRadius: 32,
   builder: (_) => ImageShareSheet(
     title: title,
     filename: filename,
@@ -57,10 +54,7 @@ class _ImageShareSheetState extends State<ImageShareSheet> {
   String? _error;
   Future<void> _perform(bool save) async {
     if (_busy) return;
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box == null
-        ? null
-        : box.localToGlobal(Offset.zero) & box.size;
+    final origin = sharePositionOriginOf(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -77,29 +71,16 @@ class _ImageShareSheetState extends State<ImageShareSheet> {
       if (failed) throw StateError('部分封面未加载成功，请稍后重试');
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
+      final size =
+          (_boundary.currentContext!.findRenderObject() as RenderBox).size;
       final bytes = await FriendQrExporter.captureBoundary(
         _boundary,
-        pixelRatio: math.min(
-          2,
-          4095 /
-              math.max(
-                (_boundary.currentContext!.findRenderObject() as RenderBox)
-                    .size
-                    .width,
-                (_boundary.currentContext!.findRenderObject() as RenderBox)
-                    .size
-                    .height,
-              ),
-        ),
+        pixelRatio: math.min(2, 4095 / math.max(size.width, size.height)),
       );
       if (!mounted) return;
       if (save) {
         final message = await ImageExport.save(bytes, widget.filename);
-        if (mounted && message != null) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(message)));
-        }
+        if (mounted && message != null) showSnackMessage(context, message);
       } else {
         await Share.shareXFiles(
           [XFile.fromData(bytes, mimeType: 'image/png')],

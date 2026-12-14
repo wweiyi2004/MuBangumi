@@ -1,28 +1,31 @@
-import '../widgets/profile_home_layout.dart';
-import '../widgets/user_biography.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/external_link.dart';
+import '../core/json_parse.dart';
 import '../core/theme/anime_icon.dart';
-import '../state/service_providers.dart';
+import '../core/theme/app_tokens.dart';
+import '../models/bangumi_models.dart';
+import '../models/community_models.dart';
 import '../navigation/app_destination.dart';
+import '../state/service_providers.dart';
+import '../state/session_controller.dart';
+import '../state/user_preferences_controller.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/community_widgets.dart';
+import '../widgets/friend_qr_actions.dart';
+import '../widgets/profile_home_layout.dart';
+import '../widgets/subject_widgets.dart';
+import '../widgets/user_biography.dart';
+import 'collection_comparison_page.dart';
+import 'community_target_navigation.dart';
+import '../features/pm/presentation/pm_page.dart';
+
 export '../navigation/app_destination.dart'
     show
         openUserProfile,
         openUserProfileFromCommunity,
         openUserProfileFromBangumi;
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-import '../models/bangumi_models.dart';
-import '../models/community_models.dart';
-import '../state/session_controller.dart';
-import '../state/user_preferences_controller.dart';
-import '../widgets/community_widgets.dart';
-import '../widgets/friend_qr_actions.dart';
-import '../widgets/subject_widgets.dart';
-import 'collection_comparison_page.dart';
-import 'pm_page.dart';
-import 'community_target_navigation.dart';
-import '../core/theme/app_tokens.dart';
 
 class UserProfilePage extends ConsumerStatefulWidget {
   const UserProfilePage({super.key, required this.username, this.seed});
@@ -147,25 +150,14 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
     }
     final currentlyFriend = _isFriend == true;
     final confirmed = currentlyFriend
-        ? await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('解除好友'),
-              content: Text('确定与 @$_friendUsername 解除好友关系？'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('解除'),
-                ),
-              ],
-            ),
+        ? await showConfirmDialog(
+            context,
+            title: '解除好友',
+            content: '确定与 @$_friendUsername 解除好友关系？',
+            confirmLabel: '解除',
           )
         : true;
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _friendBusy = true);
     try {
       final username = _friendUsername;
@@ -183,7 +175,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _friendBusy = false);
-      showAppMessage(context, error.toString().replaceFirst('Exception: ', ''));
+      showAppMessage(context, cleanErrorMessage(error));
     }
   }
 
@@ -239,7 +231,7 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _loadingCollections = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
+        _error = cleanErrorMessage(error);
       });
     }
   }
@@ -252,12 +244,11 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
       showAppMessage(context, '请先登录后再进行收藏对比');
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CollectionComparisonPage(
-          targetUsername: widget.username,
-          targetDisplayName: _user?.displayName ?? widget.username,
-        ),
+    pushPage<void>(
+      context,
+      CollectionComparisonPage(
+        targetUsername: widget.username,
+        targetDisplayName: _user?.displayName ?? widget.username,
       ),
     );
   }
@@ -267,47 +258,29 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
       showAppMessage(context, '请先登录后查看共同好友');
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CommonFriendsRoute(
-          targetUsername: widget.username,
-          targetDisplayName: _user?.displayName ?? widget.username,
-        ),
+    pushPage<void>(
+      context,
+      CommonFriendsRoute(
+        targetUsername: widget.username,
+        targetDisplayName: _user?.displayName ?? widget.username,
       ),
     );
   }
 
   Future<void> _editLocalNote(String currentNote) async {
-    final controller = TextEditingController(text: currentNote);
-    final note = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('给 @${widget.username} 添加本地备注'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          maxLength: 200,
-          decoration: const InputDecoration(
-            hintText: '例如：口味相近、线下活动认识……',
-            helperText: '备注只保存在本机，不会上传到 Bangumi',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+    final note = await showTextInputDialog(
+      context,
+      title: '给 @${widget.username} 添加本地备注',
+      initialValue: currentNote,
+      hintText: '例如：口味相近、线下活动认识……',
+      helperText: '备注只保存在本机，不会上传到 Bangumi',
+      confirmLabel: '保存',
+      minLines: 2,
+      maxLines: 5,
+      maxLength: 200,
+      trim: false,
+      border: const OutlineInputBorder(),
     );
-    controller.dispose();
     if (note == null || !mounted) return;
     try {
       await ref
@@ -321,24 +294,13 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
 
   Future<void> _toggleLocalBlock(bool blocked) async {
     if (!blocked) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('屏蔽 @${widget.username}？'),
-          content: const Text('该用户在时间线和讨论中的内容将默认折叠。你仍可临时展开查看。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('屏蔽'),
-            ),
-          ],
-        ),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: '屏蔽 @${widget.username}？',
+        content: '该用户在时间线和讨论中的内容将默认折叠。你仍可临时展开查看。',
+        confirmLabel: '屏蔽',
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
     }
     try {
       await ref
@@ -394,11 +356,10 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
           ),
           IconButton(
             tooltip: '在 Bangumi 打开',
-            onPressed: () => launchUrl(
+            onPressed: () => launchExternalLink(
               Uri.parse(
                 'https://bgm.tv/user/${Uri.encodeComponent(widget.username)}',
               ),
-              mode: LaunchMode.externalApplication,
             ),
             icon: const AnimeIcon(Icons.open_in_new_rounded),
           ),
@@ -427,11 +388,10 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
                       footer: Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => IndexListRoute(
-                                username: user?.username ?? widget.username,
-                              ),
+                          onPressed: () => pushPage<void>(
+                            context,
+                            IndexListRoute(
+                              username: user?.username ?? widget.username,
                             ),
                           ),
                           icon: const AnimeIcon(Icons.list_alt_rounded),
@@ -478,12 +438,9 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
                                     label: const Text('共同好友'),
                                   ),
                                   OutlinedButton.icon(
-                                    onPressed: () => Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => BlogListRoute(
-                                          username: _friendUsername,
-                                        ),
-                                      ),
+                                    onPressed: () => pushPage<void>(
+                                      context,
+                                      BlogListRoute(username: _friendUsername),
                                     ),
                                     icon: const AnimeIcon(
                                       Icons.article_outlined,
@@ -559,31 +516,12 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
                                 openCommunityTimelineTarget(context, target),
                             onOpenSubject: item.progress == null
                                 ? null
-                                : () {
-                                    final p = item.progress!;
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => SubjectRoute(
-                                          subject: Subject(
-                                            id: p.subjectId,
-                                            name: p.subjectName,
-                                            nameCn: p.subjectNameCn,
-                                            imageUrl: p.imageUrl,
-                                            summary: '',
-                                            episodeCount: 0,
-                                            score: p.score,
-                                            rank: p.rank,
-                                            date: '',
-                                            type: SubjectType.fromValue(
-                                              p.subjectType == 0
-                                                  ? SubjectType.anime.value
-                                                  : p.subjectType,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                : () => pushPage<void>(
+                                    context,
+                                    SubjectRoute(
+                                      subject: item.progress!.toSubject(),
+                                    ),
+                                  ),
                           ),
                     ],
                     const SizedBox(height: 14),
@@ -628,48 +566,20 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
                           spacing: 10,
                           runSpacing: 10,
                           children: [
-                            _StatCard(
-                              width: width,
-                              value: _counts[CollectionType.doing] ?? 0,
-                              label: CollectionType.doing.labelFor(
-                                _subjectType,
+                            for (final type in const [
+                              CollectionType.doing,
+                              CollectionType.done,
+                              CollectionType.wish,
+                              CollectionType.onHold,
+                              CollectionType.dropped,
+                            ])
+                              _StatCard(
+                                width: width,
+                                value: _counts[type] ?? 0,
+                                label: type.labelFor(_subjectType),
+                                selected: _statusFilter == type,
+                                onTap: () => _selectStatus(type),
                               ),
-                              selected: _statusFilter == CollectionType.doing,
-                              onTap: () => _selectStatus(CollectionType.doing),
-                            ),
-                            _StatCard(
-                              width: width,
-                              value: _counts[CollectionType.done] ?? 0,
-                              label: CollectionType.done.labelFor(_subjectType),
-                              selected: _statusFilter == CollectionType.done,
-                              onTap: () => _selectStatus(CollectionType.done),
-                            ),
-                            _StatCard(
-                              width: width,
-                              value: _counts[CollectionType.wish] ?? 0,
-                              label: CollectionType.wish.labelFor(_subjectType),
-                              selected: _statusFilter == CollectionType.wish,
-                              onTap: () => _selectStatus(CollectionType.wish),
-                            ),
-                            _StatCard(
-                              width: width,
-                              value: _counts[CollectionType.onHold] ?? 0,
-                              label: CollectionType.onHold.labelFor(
-                                _subjectType,
-                              ),
-                              selected: _statusFilter == CollectionType.onHold,
-                              onTap: () => _selectStatus(CollectionType.onHold),
-                            ),
-                            _StatCard(
-                              width: width,
-                              value: _counts[CollectionType.dropped] ?? 0,
-                              label: CollectionType.dropped.labelFor(
-                                _subjectType,
-                              ),
-                              selected: _statusFilter == CollectionType.dropped,
-                              onTap: () =>
-                                  _selectStatus(CollectionType.dropped),
-                            ),
                             _StatCard(
                               width: width,
                               value: _totalCount,
@@ -764,11 +674,9 @@ class _UserProfilePageState extends ConsumerState<UserProfilePage> {
                           subject: collection.subject,
                           collection: collection,
                           showTypeBadge: false,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  SubjectRoute(subject: collection.subject),
-                            ),
+                          onTap: () => pushPage<void>(
+                            context,
+                            SubjectRoute(subject: collection.subject),
                           ),
                         );
                       }, childCount: _items.length),

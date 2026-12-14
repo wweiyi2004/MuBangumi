@@ -1,30 +1,32 @@
-import '../state/subject_view_controller.dart';
-import '../widgets/subject_view_menu.dart';
-import '../widgets/scroll_to_top_frame.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../widgets/content_loading.dart';
-import '../core/theme/anime_icon.dart';
-import '../features/discover/application/discover_controller.dart';
-import '../features/discover/domain/discover_query.dart';
-import '../features/discover/presentation/discover_result_widgets.dart';
-export '../features/discover/domain/discover_query.dart';
-import '../navigation/app_destination.dart';
-export '../navigation/app_destination.dart' show openDiscoverTagSearch;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/layout/app_layout.dart';
 import '../core/network/bangumi_support.dart';
 import '../core/storage/browsing_store.dart';
+import '../core/theme/anime_icon.dart';
+import '../features/discover/application/discover_controller.dart';
+import '../features/discover/domain/discover_filters.dart';
+import '../features/discover/domain/discover_query.dart';
+import '../features/discover/presentation/discover_filters_sheet.dart';
+import '../features/discover/presentation/discover_result_widgets.dart';
 import '../models/bangumi_models.dart';
-import '../models/subject_search_filter.dart';
+import '../navigation/app_destination.dart';
 import '../state/session_controller.dart';
+import '../state/subject_view_controller.dart';
+import '../widgets/app_ui.dart';
+import '../widgets/content_loading.dart';
 import '../widgets/episode_grid_sheet.dart';
-import '../widgets/subject_widgets.dart';
 import '../widgets/recent_searches.dart';
-import '../widgets/discover_filters_sheet.dart';
+import '../widgets/scroll_to_top_frame.dart';
+import '../widgets/subject_view_menu.dart';
+import '../widgets/subject_widgets.dart';
+
+export '../features/discover/domain/discover_query.dart';
+export '../navigation/app_destination.dart' show openDiscoverTagSearch;
 
 final discoverCollectionsProvider = Provider<List<UserCollection>>(
   (ref) => ref.watch(sessionProvider.select((state) => state.collections)),
@@ -62,27 +64,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   String? get _pageError => _results.pageError;
 
   late SubjectType _subjectType;
-  late int _browseYear;
-  late int _browseQuarter; // anime/real only
-  String _browseSort = 'rank'; // date | rank for non-season browse
-  String _searchSort = 'match';
-  double _minimumRating = 0;
-  bool _ratingExclusive = false;
-  int _startYear = 0;
-  int _endYear = 0;
-  bool _hideCollected = false;
-  bool _filterSearch = false;
-  late String _tag;
-  List<String> _metaTags = const [];
+  late DiscoverFilters _filters;
   DiscoverSearchTarget _searchTarget = DiscoverSearchTarget.subject;
 
-  DiscoverQueryMode get _queryMode => resolveDiscoverQueryMode(
-    target: _searchTarget,
-    keyword: _searchController.text,
-    tag: _tag,
-    metaTags: _metaTags,
-    filterSearch: _filterSearch,
-  );
+  DiscoverQueryMode get _queryMode =>
+      _filters.modeFor(_searchTarget, _searchController.text);
 
   bool get _searching => switch (_queryMode) {
     DiscoverQueryMode.subjectSearch ||
@@ -96,8 +82,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   bool get _searchingPersons => _queryMode == DiscoverQueryMode.personSearch;
 
   /// TV-like seasonal browse (year + quarter).
-  bool get _supportsSeason =>
-      _subjectType == SubjectType.anime || _subjectType == SubjectType.real;
+  bool get _supportsSeason => supportsSeasonalBrowse(_subjectType);
 
   int get _earliestDiscoverYear => _subjectType == SubjectType.anime
       ? discoverEarliestAnimeYear
@@ -115,36 +100,14 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     },
   };
 
-  int get _activeFilterCount {
-    if (_searchTarget != DiscoverSearchTarget.subject) return 0;
-    var count = 0;
-    if (_searchingSubjects) {
-      if (_searchSort != 'match') count++;
-      if (_minimumRating > 0 || _ratingExclusive) count++;
-      if (_startYear > 0 || _endYear > 0) count++;
-      if (_hideCollected) count++;
-      if (_tag.trim().isNotEmpty) count++;
-      if (_metaTags.isNotEmpty) count += _metaTags.length;
-    } else if (_supportsSeason) {
-      final now = DateTime.now();
-      final currentQuarter = (now.month - 1) ~/ 3;
-      if (_browseYear != now.year || _browseQuarter != currentQuarter) count++;
-    } else {
-      final now = DateTime.now();
-      if (_browseYear != now.year) count++;
-      if (_browseSort != 'rank') count++;
-    }
-    return count;
-  }
+  int get _activeFilterCount =>
+      _filters.activeCount(_queryMode, _subjectType, DateTime.now());
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _browseYear = now.year;
-    _browseQuarter = (now.month - 1) ~/ 3;
     _subjectType = widget.initialSubjectType ?? SubjectType.anime;
-    _tag = widget.initialTag.trim();
+    _filters = DiscoverFilters.current(DateTime.now(), tag: widget.initialTag);
     _results = DiscoverController(
       api: ref.read(bangumiApiProvider),
       cache: ref.read(snapshotCacheProvider),
@@ -159,21 +122,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     });
   }
 
-  DiscoverQuery get _query => DiscoverQuery(
+  DiscoverQuery get _query => _filters.queryFor(
     target: _searchTarget,
-    keyword: _searchController.text.trim(),
-    tag: _tag,
-    metaTags: _metaTags,
-    filterSearch: _filterSearch,
+    keyword: _searchController.text,
     subjectType: _subjectType,
-    browseYear: _browseYear,
-    browseQuarter: _browseQuarter,
-    browseSort: _browseSort,
-    searchSort: _searchSort,
-    minimumRating: _minimumRating,
-    ratingExclusive: _ratingExclusive,
-    startYear: _startYear,
-    endYear: _endYear,
   );
 
   @override
@@ -209,34 +161,22 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     if (_subjectType == type) return;
     setState(() {
       _subjectType = type;
-      // Reset filters that often break cross-type search.
-      _resetSearchFilters();
-      _browseSort = 'rank';
-      final now = DateTime.now();
-      _browseYear = now.year;
-      _browseQuarter = (now.month - 1) ~/ 3;
+      _filters = DiscoverFilters.current(DateTime.now());
       _results.clearError();
       _results.clearSubjects();
     });
     unawaited(_startCurrentQuery());
   }
 
-  void _clearSearchFilters() {
-    setState(() {
-      _resetSearchFilters();
-    });
-  }
+  void _resetSearchFilters() => _filters = _filters.clearSearch();
 
-  void _resetSearchFilters() {
-    _searchSort = 'match';
-    _minimumRating = 0;
-    _ratingExclusive = false;
-    _startYear = 0;
-    _endYear = 0;
-    _hideCollected = false;
-    _filterSearch = false;
-    _tag = '';
-    _metaTags = const [];
+  void _clearActiveFilters() {
+    setState(() {
+      _filters = _searching
+          ? _filters.clearSearch()
+          : DiscoverFilters.current(DateTime.now());
+    });
+    _runCurrentQuery();
   }
 
   void _clearSearch() {
@@ -284,16 +224,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 
   void _openSearchResult(Widget page) {
     unawaited(_rememberCurrentSearch());
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-  }
-
-  void _clearBrowseFilters() {
-    final now = DateTime.now();
-    setState(() {
-      _browseYear = now.year;
-      _browseQuarter = (now.month - 1) ~/ 3;
-      _browseSort = 'rank';
-    });
+    pushPage<void>(context, page);
   }
 
   void _runCurrentQuery() => unawaited(_startCurrentQuery());
@@ -433,7 +364,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         ],
       ),
       const SizedBox(height: 12),
-      if (_searchController.text.trim().isEmpty && _tag.isEmpty)
+      if (_searchController.text.trim().isEmpty && _filters.tag.isEmpty)
         Consumer(
           builder: (context, ref, _) {
             final account = ref.watch(
@@ -518,9 +449,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               overflow: TextOverflow.ellipsis,
             ),
             trailing: const AnimeIcon(Icons.chevron_right_rounded),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ScoreTrendsRoute()),
-            ),
+            onTap: () => pushPage<void>(context, const ScoreTrendsRoute()),
           ),
         ),
       ],
@@ -547,11 +476,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 Icons.ssid_chart_rounded,
                 color: Color(0xFFF3A646),
               ),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ScoreTrendsRoute(),
-                ),
-              ),
+              onPressed: () =>
+                  pushPage<void>(context, const ScoreTrendsRoute()),
             ),
         ],
       ),
@@ -564,52 +490,47 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           if (!_searching && _supportsSeason)
             phone
                 ? Text(
-                    '$_browseYear · ${_quarterLabel(_browseQuarter)}',
+                    '${_filters.browseYear} · ${_quarterLabel(_filters.browseQuarter)}',
                     style: Theme.of(context).textTheme.bodySmall,
                   )
                 : Chip(
                     label: Text(
-                      '$_browseYear · ${_quarterLabel(_browseQuarter)}',
+                      '${_filters.browseYear} · ${_quarterLabel(_filters.browseQuarter)}',
                     ),
                   ),
           if (!_searching && !_supportsSeason) ...[
-            Chip(label: Text('$_browseYear 年')),
-            Chip(label: Text(_browseSortLabel(_browseSort))),
+            Chip(label: Text('${_filters.browseYear} 年')),
+            Chip(label: Text(_browseSortLabel(_filters.browseSort))),
           ],
-          if (_searchingSubjects && _searchSort != 'match')
-            Chip(label: Text(_searchSortLabel(_searchSort))),
-          if (_searchingSubjects && (_minimumRating > 0 || _ratingExclusive))
+          if (_searchingSubjects && _filters.searchSort != 'match')
+            Chip(label: Text(_searchSortLabel(_filters.searchSort))),
+          if (_searchingSubjects &&
+              (_filters.minimumRating > 0 || _filters.ratingExclusive))
             Chip(
               label: Text(
-                '评分 ${_ratingExclusive ? '>' : '≥'} ${_minimumRating.toStringAsFixed(1)}',
+                '评分 ${_filters.ratingExclusive ? '>' : '≥'} ${_filters.minimumRating.toStringAsFixed(1)}',
               ),
             ),
-          if (_searchingSubjects && (_startYear > 0 || _endYear > 0))
+          if (_searchingSubjects &&
+              (_filters.startYear > 0 || _filters.endYear > 0))
             Chip(
               label: Text(
-                _startYear > 0 && _endYear > 0
-                    ? '$_startYear–$_endYear 年（含）'
-                    : _startYear > 0
-                    ? '$_startYear 年及以后'
-                    : '$_endYear 年及以前',
+                _filters.startYear > 0 && _filters.endYear > 0
+                    ? '${_filters.startYear}–${_filters.endYear} 年（含）'
+                    : _filters.startYear > 0
+                    ? '${_filters.startYear} 年及以后'
+                    : '${_filters.endYear} 年及以前',
               ),
             ),
-          if (_searchingSubjects && _hideCollected)
+          if (_searchingSubjects && _filters.hideCollected)
             const Chip(label: Text('隐藏已收藏')),
-          if (_searchingSubjects && _metaTags.isNotEmpty)
-            Chip(label: Text(_metaTags.join(' · '))),
-          if (_searchingSubjects && _tag.trim().isNotEmpty)
-            Chip(label: Text('标签：${_tag.trim()}')),
+          if (_searchingSubjects && _filters.metaTags.isNotEmpty)
+            Chip(label: Text(_filters.metaTags.join(' · '))),
+          if (_searchingSubjects && _filters.tag.trim().isNotEmpty)
+            Chip(label: Text('标签：${_filters.tag.trim()}')),
           if (_activeFilterCount > 0)
             TextButton(
-              onPressed: () {
-                if (_searching) {
-                  _clearSearchFilters();
-                } else {
-                  _clearBrowseFilters();
-                }
-                _runCurrentQuery();
-              },
+              onPressed: _clearActiveFilters,
               child: const Text('清除筛选'),
             ),
         ],
@@ -623,20 +544,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     Map<int, UserCollection> collectionMap,
     double pagePad,
   ) {
-    final numericFilter = SubjectSearchFilter(
-      minimumRating: _minimumRating,
-      ratingExclusive: _ratingExclusive,
-      startYear: _startYear,
-      endYear: _endYear,
-    );
     final visibleSubjects = _searchingSubjects
-        ? _subjects
-              .where(
-                (subject) =>
-                    numericFilter.permits(subject) &&
-                    (!_hideCollected || !collectionMap.containsKey(subject.id)),
-              )
-              .toList()
+        ? _filters.filterResults(
+            _subjects,
+            isCollected: collectionMap.containsKey,
+          )
         : _subjects;
     Widget box(Widget child) => SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: pagePad),
@@ -650,6 +562,30 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       ),
     );
 
+    Widget buildLoadingStatus({
+      required bool active,
+      required String message,
+    }) => LoadingStatus(
+      active: active,
+      operation: (
+        _queryMode,
+        _searchController.text.trim(),
+        _subjectType,
+        _filters.browseYear,
+        _filters.browseQuarter,
+        _filters.browseSort,
+        _filters.searchSort,
+      ),
+      message: message,
+      onRetry: _runCurrentQuery,
+      onOpenWebsite: () => launchUrl(
+        Uri.parse(
+          'https://bgm.tv/subject_search/${Uri.encodeComponent(_searchController.text.trim())}',
+        ),
+        mode: LaunchMode.externalApplication,
+      ),
+    );
+
     if (_loading &&
         _subjects.isEmpty &&
         _characters.isEmpty &&
@@ -658,26 +594,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         box(
           Column(
             children: [
-              LoadingStatus(
-                active: true,
-                operation: (
-                  _queryMode,
-                  _searchController.text.trim(),
-                  _subjectType,
-                  _browseYear,
-                  _browseQuarter,
-                  _browseSort,
-                  _searchSort,
-                ),
-                message: '正在加载发现内容',
-                onRetry: _runCurrentQuery,
-                onOpenWebsite: () => launchUrl(
-                  Uri.parse(
-                    'https://bgm.tv/subject_search/${Uri.encodeComponent(_searchController.text.trim())}',
-                  ),
-                  mode: LaunchMode.externalApplication,
-                ),
-              ),
+              buildLoadingStatus(active: true, message: '正在加载发现内容'),
               const ContentSkeleton(),
             ],
           ),
@@ -705,61 +622,33 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     }
     final refreshingBar = [
       box(
-        LoadingStatus(
+        buildLoadingStatus(
           active: _refreshing || _loading,
-          operation: (
-            _queryMode,
-            _searchController.text.trim(),
-            _subjectType,
-            _browseYear,
-            _browseQuarter,
-            _browseSort,
-            _searchSort,
-          ),
           message: _searchController.text.trim().isEmpty
               ? '显示已有结果，正在更新'
               : '正在搜索，已有结果仍可查看',
-          onRetry: _runCurrentQuery,
-          onOpenWebsite: () => launchUrl(
-            Uri.parse(
-              'https://bgm.tv/subject_search/${Uri.encodeComponent(_searchController.text.trim())}',
-            ),
-            mode: LaunchMode.externalApplication,
-          ),
         ),
       ),
     ];
-    if (_queryMode == DiscoverQueryMode.characterPrompt) {
-      return [
-        box(const DiscoverSearchPrompt(target: DiscoverSearchTarget.character)),
-      ];
-    }
-    if (_queryMode == DiscoverQueryMode.personPrompt) {
-      return [
-        box(const DiscoverSearchPrompt(target: DiscoverSearchTarget.person)),
-      ];
-    }
-    if (_searchingCharacters && _characters.isEmpty) {
+    if (_queryMode == DiscoverQueryMode.characterPrompt ||
+        _queryMode == DiscoverQueryMode.personPrompt) {
       return [
         box(
-          EmptyDiscoverState(
-            searching: true,
-            resultLabel: '角色',
-            activeFilterCount: 0,
-            keyword: _searchController.text.trim(),
-            onClearFilters: () {},
-            onClearSearch: _clearSearch,
-            onOpenFilters: () {},
+          DiscoverSearchPrompt(
+            target: _queryMode == DiscoverQueryMode.characterPrompt
+                ? DiscoverSearchTarget.character
+                : DiscoverSearchTarget.person,
           ),
         ),
       ];
     }
-    if (_searchingPersons && _persons.isEmpty) {
+    if ((_searchingCharacters && _characters.isEmpty) ||
+        (_searchingPersons && _persons.isEmpty)) {
       return [
         box(
           EmptyDiscoverState(
             searching: true,
-            resultLabel: '人物',
+            resultLabel: _searchingCharacters ? '角色' : '人物',
             activeFilterCount: 0,
             keyword: _searchController.text.trim(),
             onClearFilters: () {},
@@ -794,14 +683,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               resultLabel: _subjectType.label,
               activeFilterCount: _activeFilterCount,
               keyword: _searchController.text.trim(),
-              onClearFilters: () {
-                if (_searching) {
-                  _clearSearchFilters();
-                } else {
-                  _clearBrowseFilters();
-                }
-                _runCurrentQuery();
-              },
+              onClearFilters: _clearActiveFilters,
               onClearSearch: _clearSearch,
               onOpenFilters: _showFilters,
             ),
@@ -910,27 +792,25 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 delegate: SliverChildBuilderDelegate((context, index) {
                   final subject = visibleSubjects[index];
                   final collection = collectionMap[subject.id];
-                  final supportsEpisodes = subject.type.hasEpisodes;
-                  if (list) {
-                    return SubjectTile(
-                      subject: subject,
-                      collection: collection,
-                      onTap: () =>
-                          _openSearchResult(SubjectRoute(subject: subject)),
-                      onEpisodeGrid: collection != null && supportsEpisodes
-                          ? () => showEpisodeGridSheet(context, ref, collection)
-                          : null,
-                    );
-                  }
-                  return SubjectPosterCard(
-                    subject: subject,
-                    collection: collection,
-                    onTap: () =>
-                        _openSearchResult(SubjectRoute(subject: subject)),
-                    onEpisodeGrid: collection != null && supportsEpisodes
-                        ? () => showEpisodeGridSheet(context, ref, collection)
-                        : null,
-                  );
+                  void onTap() =>
+                      _openSearchResult(SubjectRoute(subject: subject));
+                  final onEpisodeGrid =
+                      collection != null && subject.type.hasEpisodes
+                      ? () => showEpisodeGridSheet(context, ref, collection)
+                      : null;
+                  return list
+                      ? SubjectTile(
+                          subject: subject,
+                          collection: collection,
+                          onTap: onTap,
+                          onEpisodeGrid: onEpisodeGrid,
+                        )
+                      : SubjectPosterCard(
+                          subject: subject,
+                          collection: collection,
+                          onTap: onTap,
+                          onEpisodeGrid: onEpisodeGrid,
+                        );
                 }, childCount: visibleSubjects.length),
               ),
             );
@@ -1003,36 +883,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         subjectType: type,
         earliestYear: _earliestDiscoverYear,
         hasKeyword: _searchController.text.trim().isNotEmpty,
-        initial: DiscoverFilters(
-          browseYear: _browseYear,
-          browseQuarter: _browseQuarter,
-          browseSort: _browseSort,
-          searchMode: _searchingSubjects,
-          searchSort: _searchSort,
-          minimumRating: _minimumRating,
-          ratingExclusive: _ratingExclusive,
-          startYear: _startYear,
-          endYear: _endYear,
-          hideCollected: _hideCollected,
-          metaTags: _metaTags,
-          tag: _tag,
-        ),
+        initial: _filters,
       ),
     );
     if (!mounted || result == null || type != _subjectType) return;
     setState(() {
-      _browseYear = result.browseYear;
-      _browseQuarter = result.browseQuarter;
-      _browseSort = result.browseSort;
-      _filterSearch = result.searchMode;
-      _searchSort = result.searchSort;
-      _minimumRating = result.minimumRating;
-      _ratingExclusive = result.ratingExclusive;
-      _startYear = result.startYear;
-      _endYear = result.endYear;
-      _hideCollected = result.hideCollected;
-      _metaTags = result.metaTags;
-      _tag = result.tag;
+      _filters = result;
       _results.clearSubjects();
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
