@@ -12,22 +12,12 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use(keystoreProperties::load)
 }
 val requiredKeystoreProperties = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
-val missingKeystoreProperties = requiredKeystoreProperties.filter {
+val hasReleaseSigning = keystorePropertiesFile.exists() && requiredKeystoreProperties.none {
     keystoreProperties.getProperty(it).isNullOrBlank()
-}
-val isReleaseTask = gradle.startParameter.taskNames.any {
-    it.contains("release", ignoreCase = true)
-}
-if (isReleaseTask && (!keystorePropertiesFile.exists() || missingKeystoreProperties.isNotEmpty())) {
-    throw GradleException(
-        "Android release signing is not configured. Copy key.properties.example to key.properties " +
-            "and provide storeFile, storePassword, keyAlias, and keyPassword.",
-    )
 }
 
 android {
     namespace = "com.wweiyi.mubangumi"
-    // file_picker / flutter_plugin_android_lifecycle require API 36 metadata.
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -38,19 +28,21 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.wweiyi.mubangumi"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["mubangumiBuildNumber"] = flutter.versionCode.toString()
     }
 
+    androidResources {
+        // Keep only CJK + English Android resources (strips 70+ unused locale packs).
+        localeFilters += listOf("zh", "zh-rCN", "zh-rTW", "en", "ja")
+    }
+
     signingConfigs {
-        if (keystorePropertiesFile.exists() && missingKeystoreProperties.isEmpty()) {
+        if (hasReleaseSigning) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -62,18 +54,20 @@ android {
 
     buildTypes {
         release {
-            signingConfigs.findByName("release")?.let { signingConfig = it }
-        }
-    }
-
-    // Direct-download APKs share an upgrade sequence across universal and ABI builds.
-    // Flutter assigns ABI offsets in its legacy variant callback on the pinned SDK.
-    @Suppress("DEPRECATION")
-    applicationVariants.configureEach {
-        if (buildType.name == "release") {
-            outputs.filterIsInstance<com.android.build.gradle.api.ApkVariantOutput>()
-                .filter { it.getFilter(com.android.build.VariantOutput.FilterType.ABI) != null }
-                .forEach { it.versionCodeOverride = flutter.versionCode }
+            // Use formal release keystore when android/key.properties is present;
+            // fall back to debug key for local verification builds.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "WARNING: android/key.properties is missing or incomplete; release build is falling back to DEBUG signing."
+                )
+                signingConfigs.getByName("debug")
+            }
+            // Match MuBangumi's proven release packaging: avoid R8/resource-shrinking
+            // incompatibilities with reflection-heavy plugins & OEM package installers.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

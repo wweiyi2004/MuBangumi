@@ -1,93 +1,119 @@
 package com.wweiyi.mubangumi
 
-import io.flutter.embedding.android.FlutterActivity
 import android.content.Intent
 import android.os.Bundle
+import android.webkit.CookieManager
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import android.content.Context
-import android.os.Build
-import io.flutter.embedding.engine.FlutterEngineCache
 
 class MainActivity : FlutterActivity() {
-    private val gallerySaver by lazy { GallerySaver(this) }
-    private val pendingShares = ArrayDeque<String>()
-    private var sharedLinks: MethodChannel? = null
-
-    override fun provideFlutterEngine(context: Context): FlutterEngine? =
-        FlutterEngineCache.getInstance().get(BanjianService.ENGINE)
-
-    override fun shouldDestroyEngineWithHost(): Boolean = false
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        if (savedInstanceState == null) {
-            receiveShare(intent)
-        } else {
-            savedInstanceState.getStringArrayList("pending_shared_links")?.let { pendingShares.addAll(it) }
-        }
-        super.onCreate(savedInstanceState)
+    companion object {
+        private const val COOKIE_CHANNEL = "com.wweiyi.mubangumi/cookies"
+        private const val DEEPLINK_CHANNEL = "com.wweiyi.mubangumi/deeplink"
+        private const val HOME_WIDGET_LAUNCH_ACTION = "es.antonborri.home_widget.action.LAUNCH"
     }
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mubangumi/gallery")
-            .setMethodCallHandler(gallerySaver::handle)
-        FlutterEngineCache.getInstance().put(BanjianService.ENGINE, flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BanjianService.CHANNEL)
-            .setMethodCallHandler { call, result ->
-                try {
-                    when (call.method) {
-                        "start" -> {
-                            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4200)
-                            }
-                            val intent = Intent(this, BanjianService::class.java)
-                            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-                            result.success(null)
-                        }
-                        "stop" -> { stopService(Intent(this, BanjianService::class.java)); result.success(null) }
-                        else -> result.notImplemented()
-                    }
-                } catch (error: Exception) {
-                    result.error("banjian_service", error.message, null)
-                }
-            }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mubangumi/updates")
-            .setMethodCallHandler { call, result -> UpdateInstaller.handle(this, call, result) }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WebsiteCookies.CHANNEL)
-            .setMethodCallHandler(WebsiteCookies::handle)
-        sharedLinks = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mubangumi/shared_links").also { channel ->
-            channel.setMethodCallHandler { call, result ->
-                if (call.method == "takePendingText") {
-                    result.success(if (pendingShares.isEmpty()) null else pendingShares.removeFirst())
-                } else result.notImplemented()
-            }
-        }
+    private var deepLinkChannel: MethodChannel? = null
+    private var pendingLink: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractLinkFromIntent(intent)?.let { pendingLink = it }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receiveShare(intent)
-        sharedLinks?.invokeMethod("available", null)
+        extractLinkFromIntent(intent)?.let { link ->
+            val ch = deepLinkChannel
+            if (ch != null) {
+                ch.invokeMethod("onLink", link)
+            } else {
+                pendingLink = link
+            }
+        }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        gallerySaver.permissionResult(requestCode, grantResults)
+    private fun extractLinkFromIntent(intent: Intent?): String? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW, HOME_WIDGET_LAUNCH_ACTION ->
+                intent.dataString?.takeIf { it.isNotBlank() }
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+            else -> null
+        }
     }
 
-    private fun receiveShare(source: Intent?) {
-        if (source?.action != Intent.ACTION_SEND || source.type != "text/plain") return
-        val text = source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: return
-        if (pendingShares.size >= 8) pendingShares.removeFirst()
-        // Oversized input becomes an invalid-link request, never a partial URL.
-        pendingShares.addLast(if (text.length <= 16384) text else "")
-        source.removeExtra(Intent.EXTRA_TEXT)
-    }
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putStringArrayList("pending_shared_links", ArrayList(pendingShares))
-        super.onSaveInstanceState(outState)
+        deepLinkChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEEPLINK_CHANNEL
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialLink" -> {
+                        val out = pendingLink
+                        pendingLink = null
+                        result.success(out)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            COOKIE_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getCookies" -> {
+                    try {
+                        val urls = call.argument<List<String>>("urls") ?: listOf(
+                            "https://bgm.tv",
+                            "https://bangumi.tv",
+                            "https://next.bgm.tv"
+                        )
+                        val cm = CookieManager.getInstance()
+                        cm.flush()
+                        val merged = LinkedHashMap<String, String>()
+                        for (url in urls) {
+                            val raw = cm.getCookie(url) ?: continue
+                            for (part in raw.split(";")) {
+                                val trimmed = part.trim()
+                                val eq = trimmed.indexOf('=')
+                                if (eq > 0) {
+                                    val k = trimmed.substring(0, eq).trim()
+                                    val v = trimmed.substring(eq + 1).trim()
+                                    if (k.isNotEmpty() && v.isNotEmpty()) {
+                                        merged[k] = v
+                                    }
+                                }
+                            }
+                        }
+                        val header = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                        result.success(header)
+                    } catch (e: Exception) {
+                        result.error("COOKIE_ERR", e.message, null)
+                    }
+                }
+
+                "clearCookies" -> {
+                    try {
+                        val cm = CookieManager.getInstance()
+                        cm.removeAllCookies {
+                            cm.flush()
+                            result.success(true)
+                        }
+                    } catch (e: Exception) {
+                        result.error("COOKIE_CLEAR_ERR", e.message, null)
+                    }
+                }
+
+                else -> result.notImplemented()
+            }
+        }
     }
 }

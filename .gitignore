@@ -4,8 +4,6 @@
 *.pyc
 *.swp
 .DS_Store
-.pytest_cache/
-.tmp-shaft/
 .atom/
 .build/
 .buildlog/
@@ -29,14 +27,11 @@ migrate_working_dir/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
-.fvm/
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
 /build/
 /coverage/
-/packages/banjian_server/build/
-/packages/banjian_server/data/
 
 # Symbolication related
 app.*.symbols
@@ -49,46 +44,11 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Release packaging output
-/dist/
+# Release signing secrets, debug symbols & local runtime databases
+/android/key.properties
+*.jks
+*.keystore
 /release-symbols/
-
-# Local OAuth build credentials (copy from config/oauth.local.json.example)
-/config/oauth.local.json
-
-android/build/
-android/.kotlin/
-android/key.properties
-android/*.jks
-android/*.keystore
-**/*.keystore
-/native-android/local.properties
-/native-android/.gradle/
-/native-android/build/
-/native-android/app/build/
-
-# Recommend dataset tool: generated data, DB, logs, venv, local secrets and user lists
-tool/recommend_dataset/.venv/
-tool/recommend_dataset/data/
-tool/recommend_dataset/seed_users*.txt
-tool/recommend_dataset/dataset_config.json
-tool/recommend_dataset/dataset_config.strict.json
-tool/recommend_dataset/*.log
-# Baseline model artifacts (feature_matrix.npz, subject_ids.npy, reports)
-tool/recommend_dataset/baseline_artifacts/
-
-
-# Developer environment and portable runtime state
-**/.dev.vars
-.env
-.env.*
-!.env.example
-!.env.*.example
 *.sqlite
-*.sqlite3
-*.sqlite-*
-*.sqlite3-*
-mubangumi*.db
-mubangumi*.db-*
-*.exe.WebView2/
-EBWebView/
+*.sqlite-wal
+*.sqlite-shm

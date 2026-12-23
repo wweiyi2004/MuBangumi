@@ -20,8 +20,8 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="今日新番"
-            android:textColor="#1A1A1A"
-            android:textSize="16sp"
+            android:textColor="#1F1924"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
@@ -49,8 +49,8 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="打开 App 同步课表"
-        android:textColor="#666666"
+        android:text="打开 App 同步新番表"
+        android:textColor="#6B6273"
         android:textSize="12sp" />
 
     <TextView
@@ -59,7 +59,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:text="今天还没有安排"
-        android:textColor="#888888"
+        android:textColor="#8A8291"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -70,7 +70,7 @@
         android:layout_marginTop="10dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#222222"
+        android:textColor="#251F2B"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -81,7 +81,7 @@
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#222222"
+        android:textColor="#251F2B"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -92,7 +92,7 @@
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#222222"
+        android:textColor="#251F2B"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -103,7 +103,7 @@
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#222222"
+        android:textColor="#251F2B"
         android:textSize="13sp"
         android:visibility="gone" />
 </LinearLayout>

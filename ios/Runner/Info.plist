@@ -7,7 +7,27 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Mubangumi</string>
+	<string>MuBangumi</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于扫描二维码名片及拍照截图识番</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于选择动画截图识番、识别二维码或导入自定义字体</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>用于保存精美条目分享卡片与个人二维码名片</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.wweiyi.mubangumi</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mubangumi</string>
+				<string>koma</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -26,19 +46,6 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>用于扫描好友、小组和番键会二维码</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于连接同一 Wi-Fi 或热点内的番键会服务，参与评分和评论。</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于从相册中选择二维码图片识别</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>用于将新番表、评分图和分享卡片保存到系统相册</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -66,33 +73,6 @@
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
-	<key>UIApplicationShortcutItems</key>
-	<array>
-		<dict>
-			<key>UIApplicationShortcutItemType</key>
-			<string>scan</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>扫一扫</string>
-			<key>UIApplicationShortcutItemIconType</key>
-			<string>UIApplicationShortcutIconTypeCapturePhoto</string>
-		</dict>
-		<dict>
-			<key>UIApplicationShortcutItemType</key>
-			<string>my_qr</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>我的二维码</string>
-			<key>UIApplicationShortcutItemIconType</key>
-			<string>UIApplicationShortcutIconTypeShare</string>
-		</dict>
-		<dict>
-			<key>UIApplicationShortcutItemType</key>
-			<string>schedule</string>
-			<key>UIApplicationShortcutItemTitle</key>
-			<string>新番表</string>
-			<key>UIApplicationShortcutItemIconType</key>
-			<string>UIApplicationShortcutIconTypeDate</string>
-		</dict>
-	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

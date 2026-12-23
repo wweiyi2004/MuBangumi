@@ -1,4 +1,4 @@
-storeFile=C:\\path\\to\\upload-keystore.jks
-storePassword=replace-with-store-password
-keyAlias=upload
-keyPassword=replace-with-key-password
+storeFile=keystore/mubangumi-release.jks
+storePassword=CHANGE_ME
+keyAlias=mubangumi
+keyPassword=CHANGE_ME

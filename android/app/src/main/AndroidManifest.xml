@@ -1,34 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-feature
-        android:name="android.hardware.camera"
-        android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <application
-        android:usesCleartextTraffic="true"
         android:label="MuBangumi"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:allowBackup="false">
-        <service android:name=".BanjianService" android:exported="false" android:foregroundServiceType="connectedDevice" android:stopWithTask="false" />
-        <meta-data android:name="mubangumi.buildNumber" android:value="${mubangumiBuildNumber}" />
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_file_paths" />
-        </provider>
-        <!-- No backup: tokens are device-bound. -->
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -38,10 +22,6 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
-            <!-- Specifies an Android theme to apply to this Activity as soon as
-                 the Android process has started. This theme is visible to the user
-                 while the Flutter UI initializes. After that, this theme continues
-                 to determine the Window background behind the Flutter UI. -->
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
@@ -50,34 +30,38 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
+            <!-- Deep links for MuBangumi & legacy Koma QR cards, Subjects, Schedule, and OAuth -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mubangumi" />
+                <data android:scheme="koma" />
+            </intent-filter>
+            <!-- Open bgm.tv / bangumi.tv / chii.in links directly in MuBangumi -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="bgm.tv" />
+                <data android:scheme="https" android:host="www.bgm.tv" />
+                <data android:scheme="https" android:host="bangumi.tv" />
+                <data android:scheme="https" android:host="www.bangumi.tv" />
+                <data android:scheme="https" android:host="chii.in" />
+                <data android:scheme="https" android:host="www.chii.in" />
+                <data android:scheme="http" android:host="bgm.tv" />
+                <data android:scheme="http" android:host="bangumi.tv" />
+                <data android:scheme="http" android:host="chii.in" />
+            </intent-filter>
+            <!-- Share text/links from QQ, WeChat, or Browser directly to MuBangumi -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- OAuth uses a Custom Tab like Pixiv-Shaft. The registered
-                 Bangumi callback stays on loopback; its success page opens
-                 this app link so the user is returned to MuBangumi. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="mubangumi"
-                    android:host="oauth"
-                    android:path="/complete" />
-            </intent-filter>
         </activity>
-        <!-- Don't delete the meta-data below.
-             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
 
-        <!-- Android home-screen widget: today's schedule + RSS unread -->
+        <!-- Android Today Schedule + RSS Unread Home Screen Widget -->
         <receiver
             android:name=".TodayScheduleWidgetProvider"
             android:exported="true"
@@ -90,7 +74,7 @@
                 android:resource="@xml/today_schedule_widget_info" />
         </receiver>
 
-        <!-- Recreates locally scheduled update reminders after reboot/update. -->
+        <!-- Recreates locally scheduled weekly anime reminders after reboot/update -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false" />
@@ -104,19 +88,22 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
-    </application>
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
 
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+        <meta-data
+            android:name="mubangumiBuildNumber"
+            android:value="${mubangumiBuildNumber}" />
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
     <queries>
-        <intent>
-            <action android:name="android.support.customtabs.action.CustomTabsService" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 </manifest>
