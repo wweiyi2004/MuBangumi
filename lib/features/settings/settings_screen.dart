@@ -619,6 +619,14 @@ class SettingsScreen extends ConsumerWidget {
                             subtitle: '导出 / 导入兼容 MuBangumi v2.x 与 v3.0 备份包',
                             onTap: () => KomaNav.toBackup(context),
                           ),
+                          Divider(height: 1, color: c.border, indent: 56),
+                          _ToolboxTile(
+                            icon: Icons.mail_outline_rounded,
+                            color: c.epBlue,
+                            title: '意见反馈与问题上报',
+                            subtitle: '通过邮件通道直接发送问题、建议或功能需求',
+                            onTap: () => KomaNav.toFeedback(context),
+                          ),
                           if (ref.watch(pendingSyncProvider).pendingCount > 0) ...[
                             Divider(height: 1, color: c.border, indent: 56),
                             _ToolboxTile(
@@ -1016,6 +1024,12 @@ class SettingsScreen extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(width: 10),
+                              KomaTagPill(
+                                label: '意见反馈',
+                                color: c.accentDeep,
+                                onTap: () => KomaNav.toFeedback(context),
+                              ),
+                              const SizedBox(width: 6),
                               KomaTagPill(
                                 label: 'bgm.tv',
                                 color: c.epBlue,

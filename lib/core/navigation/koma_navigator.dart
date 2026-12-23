@@ -41,6 +41,7 @@ class KomaNav {
   static Future<void> Function(BuildContext context)? openAnimeScene;
   static Future<void> Function(BuildContext context)? openBackup;
   static Future<void> Function(BuildContext context)? openPeoplePrefs;
+  static Future<void> Function(BuildContext context)? openFeedback;
   static Future<bool> Function(BuildContext context, String rawText)?
       openDeepLink;
 
@@ -157,6 +158,9 @@ class KomaNav {
 
   static Future<void> toPeoplePrefs(BuildContext context) =>
       openPeoplePrefs?.call(context) ?? Future.value();
+
+  static Future<void> toFeedback(BuildContext context) =>
+      openFeedback?.call(context) ?? Future.value();
 
   static Future<bool> handleDeepLink(BuildContext context, String rawText) =>
       openDeepLink?.call(context, rawText) ?? Future.value(false);

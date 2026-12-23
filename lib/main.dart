@@ -15,6 +15,7 @@ import 'features/community/group_detail_screen.dart';
 import 'features/community/notify_screen.dart';
 import 'features/community/topic_detail_screen.dart';
 import 'features/discover/search_screen.dart';
+import 'features/feedback/ui/feedback_screen.dart';
 import 'features/mono/mono_detail_screen.dart';
 import 'features/people/ui/people_prefs_screen.dart';
 import 'features/profile/profile_screen.dart';
@@ -172,6 +173,10 @@ void _registerRoutes() {
 
   KomaNav.openPeoplePrefs = (context) => Navigator.of(context).push(
         komaRoute(const PeoplePrefsScreen()),
+      );
+
+  KomaNav.openFeedback = (context) => Navigator.of(context).push(
+        komaRoute(const FeedbackScreen()),
       );
 
   KomaNav.openDeepLink = (context, rawText) async {
