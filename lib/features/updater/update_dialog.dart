@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +48,10 @@ class _KomaUpdateDialog extends ConsumerWidget {
     final state = ref.watch(updateProvider);
     final notifier = ref.read(updateProvider.notifier);
     final activeInfo = state.availableUpdate ?? info;
+    final isIosSideload = !kIsWeb && Platform.isIOS && !activeInfo.isDemo;
+    final displayFileSize = isIosSideload && activeInfo.iosFileSize > 0
+        ? activeInfo.iosFileSize
+        : activeInfo.fileSize;
 
     final changelogLines = activeInfo.changelog
         .split('\n')
@@ -161,10 +167,10 @@ class _KomaUpdateDialog extends ConsumerWidget {
                                         ),
                                       ),
                                     ),
-                                    if (activeInfo.fileSize > 0)
+                                    if (displayFileSize > 0)
                                       Text(
                                         UpdateNotifier.formatBytes(
-                                          activeInfo.fileSize,
+                                          displayFileSize,
                                         ),
                                         style: TextStyle(
                                           fontSize: 11,
@@ -229,7 +235,7 @@ class _KomaUpdateDialog extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  '支持断点续传',
+                                  isIosSideload ? 'iOS 侧载 IPA' : '支持断点续传',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
@@ -587,13 +593,25 @@ class _KomaUpdateDialog extends ConsumerWidget {
     }
 
     // Idle / Available choice buttons
+    final isIosSideload = !kIsWeb && Platform.isIOS && !activeInfo.isDemo;
     return Column(
       key: const ValueKey('available'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (isIosSideload && state.statusHint != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              state.statusHint!,
+              style: TextStyle(fontSize: 11.5, color: c.inkSecondary),
+            ),
+          ),
+        ],
         _pillButton(
-          label: '立即更新',
-          icon: Icons.download_rounded,
+          label: isIosSideload ? '获取 iOS 安装包 (IPA)' : '立即更新',
+          icon: isIosSideload
+              ? Icons.open_in_new_rounded
+              : Icons.download_rounded,
           filled: true,
           c: c,
           onTap: () {

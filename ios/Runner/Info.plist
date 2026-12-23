@@ -8,6 +8,10 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>MuBangumi</string>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
+	<key>MubangumiAppGroupId</key>
+	<string>group.com.wweiyi.mubangumi</string>
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描二维码名片及拍照截图识番</string>
 	<key>NSPhotoLibraryUsageDescription</key>

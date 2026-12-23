@@ -710,11 +710,13 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                   state.season.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
               final file = File('${dir.path}/mubangumi_schedule_$safeId.png');
               await file.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+              final shareOrigin = ctx.mounted ? komaShareOrigin(ctx) : null;
               if (ctx.mounted) Navigator.pop(ctx);
               await SharePlus.instance.share(
                 ShareParams(
                   files: [XFile(file.path, mimeType: 'image/png')],
                   text: '沐番 · ${state.season.label} 新番课表',
+                  sharePositionOrigin: shareOrigin,
                 ),
               );
             } catch (e) {

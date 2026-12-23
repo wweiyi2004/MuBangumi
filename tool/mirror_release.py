@@ -47,7 +47,7 @@ def select_assets(release: dict) -> list[dict]:
     for asset in release.get("assets", []):
         name = asset.get("name", "")
         if not re.fullmatch(
-            rf"MuBangumi-{re.escape(version)}-build\d+-(?:windows-x64\.zip|android(?:-(?:arm64-v8a|armeabi-v7a|x86_64))?\.apk)", name
+            rf"MuBangumi-{re.escape(version)}-build\d+-(?:windows-x64\.zip|ios-unsigned\.ipa|android(?:-(?:arm64-v8a|armeabi-v7a|x86_64))?\.apk)", name
         ):
             continue
         if tag_build is not None and re.search(r"-build(\d+)-", name)[1] != tag_build:

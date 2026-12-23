@@ -64,6 +64,9 @@ class KomaHttpPool {
       );
     }
     if (Platform.isIOS || Platform.isMacOS) {
+      if (Platform.environment.containsKey('FLUTTER_TEST')) {
+        return createTunedIoAdapter();
+      }
       return NativeAdapter(
         createCupertinoConfiguration: () =>
             URLSessionConfiguration.defaultSessionConfiguration()

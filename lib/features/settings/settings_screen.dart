@@ -568,7 +568,7 @@ class SettingsScreen extends ConsumerWidget {
                             icon: Icons.calendar_month_rounded,
                             color: c.accent,
                             title: '本地新番表 & 桌面小组件',
-                            subtitle: '季度周表编排 · 每周放送提醒 · 同步 Android 小组件',
+                            subtitle: '季度周表编排 · 每周放送提醒 · 同步桌面小组件',
                             onTap: () => KomaNav.toSchedule(context),
                             trailingAction: TextButton(
                               onPressed: () async {
@@ -678,7 +678,9 @@ class SettingsScreen extends ConsumerWidget {
                                     const SizedBox(height: 2),
                                     Text(
                                       updateState.statusHint ??
-                                          '支持 GitHub / Gitee 双源、HTTP Range 断点续传与 SHA-256 校验',
+                                          (!kIsWeb && Platform.isIOS
+                                              ? '支持 GitHub / Gitee 双源检查、iOS 侧载 IPA 跳转与热补丁'
+                                              : '支持 GitHub / Gitee 双源、HTTP Range 断点续传与 SHA-256 校验'),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(

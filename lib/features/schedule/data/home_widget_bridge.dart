@@ -7,12 +7,17 @@ import 'package:home_widget/home_widget.dart';
 import 'schedule_models.dart';
 
 /// Pushes today's local schedule + RSS unread badge to the Android
-/// `TodayScheduleWidgetProvider` home-screen widget.
+/// `TodayScheduleWidgetProvider` and iOS WidgetKit `TodayScheduleWidget`
+/// home-screen widgets.
 class HomeWidgetBridge {
   HomeWidgetBridge._();
 
   static const androidProviderName = 'TodayScheduleWidgetProvider';
-  static bool get isSupported => !kIsWeb && Platform.isAndroid;
+  static const iosWidgetKind = 'TodayScheduleWidget';
+  static const iosAppGroupId = 'group.com.wweiyi.mubangumi';
+
+  static bool get isSupported =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   static String encodePayload({
     required List<SeasonSchedule> schedules,
@@ -45,6 +50,9 @@ class HomeWidgetBridge {
   }) async {
     if (!isSupported) return;
     try {
+      if (Platform.isIOS) {
+        await HomeWidget.setAppGroupId(iosAppGroupId);
+      }
       await HomeWidget.saveWidgetData<String>(
         'schedule_by_day_v1',
         encodePayload(
@@ -56,6 +64,7 @@ class HomeWidgetBridge {
       await HomeWidget.updateWidget(
         name: androidProviderName,
         androidName: androidProviderName,
+        iOSName: iosWidgetKind,
       );
     } catch (_) {
       // Non-fatal if home widget provider is not pinned yet.

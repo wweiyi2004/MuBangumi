@@ -317,9 +317,10 @@ class UpdateNotifier extends Notifier<UpdateState> {
       }
 
       // Check if we already have partial bytes on disk for this version
+      final isIos = !kIsWeb && Platform.isIOS;
       int existingBytes = 0;
       String? existingPath;
-      if (!kIsWeb) {
+      if (!kIsWeb && !isIos) {
         final partFile = await _partFileForVersion(info.version);
         if (await partFile.exists()) {
           existingBytes = await partFile.length();
@@ -333,7 +334,9 @@ class UpdateNotifier extends Notifier<UpdateState> {
             : UpdateStatus.available,
         availableUpdate: info,
         downloadedBytes: existingBytes,
-        totalBytes: info.fileSize,
+        totalBytes: isIos && info.iosFileSize > 0
+            ? info.iosFileSize
+            : info.fileSize,
         localFilePath: existingPath,
         usedRangeResume: existingBytes > 0,
         statusHint: existingBytes > 0
@@ -368,45 +371,77 @@ class UpdateNotifier extends Notifier<UpdateState> {
       String apkUrl = '';
       int fileSize = 0;
       String sha256 = '';
+      String ipaUrl = '';
+      int iosFileSize = 0;
+      String iosSha256 = '';
       final assets = json['assets'] as List? ?? const [];
       // Prefer arm64-v8a APK first, then universal android APK, then any .apk.
-      Map<String, dynamic>? preferred;
+      Map<String, dynamic>? preferredApk;
+      // Prefer unsigned/universal iOS IPA asset for sideloading.
+      Map<String, dynamic>? preferredIpa;
       for (final item in assets) {
         if (item is! Map) continue;
         final map = Map<String, dynamic>.from(item);
         final name = (map['name'] ?? '').toString().toLowerCase();
-        if (!name.endsWith('.apk')) continue;
-        if (name.contains('arm64-v8a')) {
-          preferred = map;
-          break;
-        }
-        preferred ??= map;
-        if (!name.contains('armeabi') && !name.contains('x86')) {
-          preferred = map;
+        if (name.endsWith('.apk')) {
+          if (name.contains('arm64-v8a')) {
+            preferredApk = map;
+          } else if (preferredApk == null) {
+            preferredApk = map;
+          } else if (!(preferredApk['name'] ?? '')
+                  .toString()
+                  .toLowerCase()
+                  .contains('arm64-v8a') &&
+              !name.contains('armeabi') &&
+              !name.contains('x86')) {
+            preferredApk = map;
+          }
+        } else if (name.endsWith('.ipa')) {
+          if (name.contains('ios-unsigned')) {
+            preferredIpa = map;
+          } else {
+            preferredIpa ??= map;
+          }
         }
       }
-      if (preferred != null) {
-        apkUrl = (preferred['browser_download_url'] ?? '').toString().trim();
-        fileSize = (preferred['size'] as num?)?.toInt() ?? 0;
-        final rawDigest = (preferred['digest'] ?? preferred['sha256'] ?? '')
-            .toString()
-            .trim();
+      if (preferredApk != null) {
+        apkUrl = (preferredApk['browser_download_url'] ?? '').toString().trim();
+        fileSize = (preferredApk['size'] as num?)?.toInt() ?? 0;
+        final rawDigest =
+            (preferredApk['digest'] ?? preferredApk['sha256'] ?? '')
+                .toString()
+                .trim();
         if (rawDigest.isNotEmpty) {
           sha256 = rawDigest
               .replaceFirst(RegExp(r'^sha256:', caseSensitive: false), '')
               .trim();
         }
       }
-      final htmlUrl = (json['html_url'] ?? '').toString();
+      if (preferredIpa != null) {
+        ipaUrl = (preferredIpa['browser_download_url'] ?? '').toString().trim();
+        iosFileSize = (preferredIpa['size'] as num?)?.toInt() ?? 0;
+        final rawDigest =
+            (preferredIpa['digest'] ?? preferredIpa['sha256'] ?? '')
+                .toString()
+                .trim();
+        if (rawDigest.isNotEmpty) {
+          iosSha256 = rawDigest
+              .replaceFirst(RegExp(r'^sha256:', caseSensitive: false), '')
+              .trim();
+        }
+      }
+      final htmlUrl = (json['html_url'] ?? '').toString().trim();
       return AppUpdateInfo(
         version: cleanVer,
         buildNumber: parsedBuild,
         releaseDate: dateStr,
         changelog: body,
         apkUrl: apkUrl,
-        iosUrl: htmlUrl,
+        iosUrl: ipaUrl.isNotEmpty ? ipaUrl : htmlUrl,
         fileSize: fileSize,
         sha256: sha256,
+        iosFileSize: iosFileSize,
+        iosSha256: iosSha256,
       );
     }
 
@@ -468,6 +503,30 @@ class UpdateNotifier extends Notifier<UpdateState> {
 
     if (update.isDemo) {
       _runDemoResumableDownload(update);
+      return;
+    }
+
+    if (!kIsWeb && Platform.isIOS) {
+      final url = update.iosUrl.trim();
+      if (url.isEmpty) {
+        state = state.copyWith(
+          status: UpdateStatus.error,
+          errorMessage: '该发布版本暂未提供 iOS IPA 下载或发布页链接',
+        );
+        return;
+      }
+      final opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      state = state.copyWith(
+        status: opened ? UpdateStatus.available : UpdateStatus.error,
+        statusHint: opened
+            ? '已在浏览器打开 iOS 安装包链接，可使用 AltStore / SideStore / TrollStore 自签安装'
+            : null,
+        errorMessage: opened ? null : '无法打开外部浏览器，请稍后重试',
+        clearError: opened,
+      );
       return;
     }
 

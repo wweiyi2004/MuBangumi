@@ -45,10 +45,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final file = File('${dir.path}/mubangumi-backup-$ts.json');
       await file.writeAsBytes(bytes, flush: true);
 
+      final shareOrigin = mounted ? komaShareOrigin(context) : null;
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'application/json')],
           text: 'MuBangumi 本地数据备份',
+          sharePositionOrigin: shareOrigin,
         ),
       );
     } on BackupException catch (e) {

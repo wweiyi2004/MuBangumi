@@ -101,11 +101,13 @@ class _ShareStudioSheetState extends State<_ShareStudioSheet> {
     if (_exporting) return;
     HapticFeedback.lightImpact();
 
+    final shareOrigin = komaShareOrigin(context);
     if (_mode == _ShareMode.linkOnly) {
       await SharePlus.instance.share(
         ShareParams(
           text: _buildShareText(),
           subject: widget.subject.displayName,
+          sharePositionOrigin: shareOrigin,
         ),
       );
       return;
@@ -131,6 +133,7 @@ class _ShareStudioSheetState extends State<_ShareStudioSheet> {
           files: [XFile(file.path)],
           text: _buildShareText(),
           subject: '${widget.subject.displayName} · 沐番分享卡片',
+          sharePositionOrigin: shareOrigin,
         ),
       );
     } catch (e) {

@@ -378,12 +378,14 @@ class _UserQrDialogState extends ConsumerState<_UserQrDialog> {
       );
       await file.writeAsBytes(bytes, flush: true);
 
+      final shareOrigin = mounted ? komaShareOrigin(context) : null;
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
           text:
               '用 MuBangumi 扫一扫查看 ${widget.user.nickname} (@${widget.user.handle}) 的 Bangumi 主页并加为好友：${widget.user.profileUrl}',
           subject: '${widget.user.nickname} · 沐番个人名片',
+          sharePositionOrigin: shareOrigin,
         ),
       );
     } catch (e) {

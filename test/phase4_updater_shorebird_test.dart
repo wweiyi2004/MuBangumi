@@ -97,7 +97,38 @@ void main() {
       expect(info.buildNumber, 5010);
       expect(info.apkUrl, 'https://example.com/arm64.apk');
       expect(info.fileSize, 24000000);
+      expect(info.iosUrl, 'https://gitee.com/wweiyi/mu-bangumi/releases/v3.0.1+5010');
+      expect(info.iosFileSize, 0);
       expect(UpdateNotifier.isNewerVersion(info.version, '3.0.0'), isTrue);
+    });
+
+    test('parses unsigned iOS IPA asset metadata alongside Android APKs', () {
+      final info = UpdateNotifier.parseReleaseManifest({
+        'tag_name': 'v3.0.2+5020',
+        'body': '- 补齐 iOS WidgetKit 小组件与侧载 IPA 发布',
+        'published_at': '2026-12-24T08:00:00Z',
+        'html_url': 'https://github.com/wweiyi2004/MuBangumi/releases/tag/v3.0.2+5020',
+        'assets': [
+          {
+            'name': 'MuBangumi-3.0.2-build5020-android-arm64-v8a.apk',
+            'browser_download_url': 'https://example.com/arm64.apk',
+            'size': 25000000,
+          },
+          {
+            'name': 'MuBangumi-3.0.2-build5020-ios-unsigned.ipa',
+            'browser_download_url': 'https://example.com/ios-unsigned.ipa',
+            'size': 31000000,
+            'digest': 'sha256:abcdef0123456789',
+          },
+        ],
+      });
+
+      expect(info.version, '3.0.2');
+      expect(info.buildNumber, 5020);
+      expect(info.apkUrl, 'https://example.com/arm64.apk');
+      expect(info.iosUrl, 'https://example.com/ios-unsigned.ipa');
+      expect(info.iosFileSize, 31000000);
+      expect(info.iosSha256, 'abcdef0123456789');
     });
   });
 }

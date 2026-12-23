@@ -1102,4 +1102,24 @@ class KomaRollingDouble extends StatelessWidget {
   }
 }
 
+/// Computes a safe non-zero popover anchor rect for iPad `UIActivityViewController`
+/// share sheets so `share_plus` never throws or fails to present on tablets.
+Rect? komaShareOrigin(BuildContext context) {
+  final box = context.findRenderObject() as RenderBox?;
+  if (box != null && box.hasSize && !box.size.isEmpty) {
+    final origin = box.localToGlobal(Offset.zero);
+    return origin & box.size;
+  }
+  final size = MediaQuery.maybeSizeOf(context);
+  if (size != null && size.width > 0 && size.height > 0) {
+    return Rect.fromCenter(
+      center: Offset(size.width / 2, size.height / 2),
+      width: 1,
+      height: 1,
+    );
+  }
+  return null;
+}
+
+
 

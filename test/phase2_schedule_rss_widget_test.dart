@@ -45,6 +45,8 @@ void main() {
       final fri = ((decoded['seasons'] as Map)['2026-Q3'] as Map)['5'] as Map;
       expect(fri['count'], 1);
       expect((fri['lines'] as List).single, '● 葬送的芙莉莲');
+      expect(HomeWidgetBridge.iosWidgetKind, 'TodayScheduleWidget');
+      expect(HomeWidgetBridge.iosAppGroupId, 'group.com.wweiyi.mubangumi');
     });
   });
 

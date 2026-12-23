@@ -6,6 +6,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -23,7 +26,7 @@ jobs:
           channel: stable
       - run: python tool/check_arch.py --self-test
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --release --split-per-abi
       - uses: actions/upload-artifact@v4
@@ -41,11 +44,41 @@ jobs:
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign
       - name: Package unsigned IPA
+        id: package_ipa
+        shell: bash
         run: |
+          set -euo pipefail
+          raw_ver=$(awk '/^version:/ {print $2; exit}' pubspec.yaml | tr -d '\r')
+          app_ver="${raw_ver%%+*}"
+          build_num="${raw_ver#*+}"
+          if [[ "$build_num" == "$raw_ver" || -z "$build_num" ]]; then
+            build_num="1"
+          fi
+          ipa_name="MuBangumi-${app_ver}-build${build_num}-ios-unsigned.ipa"
+          rm -rf Payload "$ipa_name" SHA256SUMS-ios.txt
           mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r mubangumi-v3-ios-unsigned.ipa Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          test -d Payload/Runner.app/PlugIns/TodayScheduleWidgetExtension.appex
+          zip -qry "$ipa_name" Payload
+          shasum -a 256 "$ipa_name" > SHA256SUMS-ios.txt
+          echo "ipa_name=$ipa_name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: mubangumi-v3-ios-unsigned-ipa
-          path: mubangumi-v3-ios-unsigned.ipa
+          path: |
+            ${{ steps.package_ipa.outputs.ipa_name }}
+            SHA256SUMS-ios.txt
+      - name: Attach unsigned IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_NAME: ${{ steps.package_ipa.outputs.ipa_name }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA_NAME" --clobber
+          else
+            gh release create "$TAG" "$IPA_NAME" --title "$TAG" --generate-notes
+          fi

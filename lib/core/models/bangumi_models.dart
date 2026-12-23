@@ -1619,6 +1619,8 @@ class AppUpdateInfo {
   final String iosUrl;
   final int fileSize;
   final String sha256;
+  final int iosFileSize;
+  final String iosSha256;
   final bool forceUpdate;
   final bool isDemo;
 
@@ -1631,6 +1633,8 @@ class AppUpdateInfo {
     this.iosUrl = '',
     this.fileSize = 0,
     this.sha256 = '',
+    this.iosFileSize = 0,
+    this.iosSha256 = '',
     this.forceUpdate = false,
     this.isDemo = false,
   });
@@ -1645,6 +1649,8 @@ class AppUpdateInfo {
       iosUrl: _toStr(json['iosUrl'] ?? json['ios_url']),
       fileSize: _toInt(json['fileSize'] ?? json['file_size']),
       sha256: _toStr(json['sha256']),
+      iosFileSize: _toInt(json['iosFileSize'] ?? json['ios_file_size']),
+      iosSha256: _toStr(json['iosSha256'] ?? json['ios_sha256']),
       forceUpdate: json['forceUpdate'] == true,
     );
   }
